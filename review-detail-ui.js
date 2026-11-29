@@ -2,7 +2,7 @@
 
 let detailPeriod = 'month'; // month＝月／test＝テストまで（計画があるときだけ）。振り返りのタブで決まる
 let detailAnchor = null; // 見ている期間に含まれる日
-let detailView = 'subject'; // subject＝教科／field＝学習内容／amount＝量／issue＝課題。今週・月・テストまでで共通
+let detailView = 'subject'; // subject＝教科／amount＝量／issue＝課題。今週・月・テストまでで共通
 let detailPlanId = null; // 「テストまで」で見ている計画
 
 function resetReviewDetail() {
@@ -115,7 +115,7 @@ function renderTrend(body, records, range, today, list) {
   c.appendChild(el('div', 'field-note', '棒は週ごと（日付は週のはじめ）。棒の上の数字は分'));
 }
 
-// 観点を「教科／学習内容／量／課題」で切り替える（今週・月・テストまで）
+// 観点を「教科／量／課題」で切り替える（今週・月・テストまで）
 function renderDetailViews(body, records, list, range, plan, today) {
   const c = card(body);
   const sw = el('div', 'seg-group review-switch detail-switch');
@@ -123,7 +123,6 @@ function renderDetailViews(body, records, list, range, plan, today) {
     sw,
     [
       ['subject', '教科'],
-      ['field', '学習内容'],
       ['amount', '量'],
       ['issue', '課題'],
     ],
@@ -136,12 +135,11 @@ function renderDetailViews(body, records, list, range, plan, today) {
   c.appendChild(sw);
   if (detailView === 'amount') renderDetailAmounts(c, detailAmounts(records, range, plan, today), range, today);
   else if (!list.length) c.appendChild(el('div', 'field-note', 'この期間の記録はまだありません'));
-  else if (detailView === 'field') renderDetailFields(c, detailByField(list));
   else if (detailView === 'issue') renderIssues(c, issueSummary(list));
   else renderDetailSubjects(c, list);
 }
 
-// 教科：時間（横棒）・記録数・正答率の目安と、やったことの内訳（100%の帯）
+// 教科：時間（横棒）・記録数と、やったことの内訳（100%の帯）
 function renderDetailSubjects(c, list) {
   const rows = detailBySubject(list);
   const max = Math.max(1, ...rows.map((x) => x.minutes));
@@ -152,8 +150,7 @@ function renderDetailSubjects(c, list) {
     row.appendChild(el('span', 'subj-row-value', x.count ? formatMinutes(x.minutes) : '—'));
     c.appendChild(row);
     if (!x.count) return;
-    const about = x.accuracy ? `・正答率 ${x.accuracy.label}${/%$/.test(x.accuracy.label) ? 'くらい' : ''}` : '';
-    c.appendChild(el('div', 'subj-row-sub', `${x.count}回${about}`));
+    c.appendChild(el('div', 'subj-row-sub', `${x.count}回`));
   });
 
   c.appendChild(el('h4', 'review-subheading', 'やったことの内訳'));
@@ -174,7 +171,7 @@ function renderDetailSubjects(c, list) {
     row.appendChild(el('span', 'act-row-value', formatMinutes(a.minutes)));
     c.appendChild(row);
   });
-  c.appendChild(el('div', 'field-note', '記録した内容から出しています。正答率は、記録した回のまん中の段階'));
+  c.appendChild(el('div', 'field-note', '記録した内容から出しています'));
 }
 
 function detailSubjectHead(c, subject, text) {
@@ -182,21 +179,6 @@ function detailSubjectHead(c, subject, text) {
   head.appendChild(subjectTag(subject, subject));
   if (text) head.appendChild(el('span', 'detail-subject-total', text));
   c.appendChild(head);
-}
-
-// 学習内容：教科ごとに、分野ごとの時間（横棒・多い順）
-function renderDetailFields(c, groups) {
-  const max = Math.max(1, ...groups.map((g) => g.fields[0].minutes));
-  groups.forEach((g) => {
-    detailSubjectHead(c, g.subject, formatMinutes(g.minutes));
-    g.fields.forEach((f) => {
-      const row = el('div', 'field-row');
-      row.appendChild(el('span', 'field-row-name', f.label));
-      row.appendChild(subjectBar(f.minutes / max, g.subject));
-      row.appendChild(el('span', 'field-row-value', formatMinutes(f.minutes)));
-      c.appendChild(row);
-    });
-  });
 }
 
 // 量：教科ごとに、教材ごとの量。計画にある教材は予定と並べる（「あと○」。テストまでは周ごと）。計画にない教材は、やった量と前の週・月
