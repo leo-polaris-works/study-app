@@ -1739,3 +1739,119 @@ button.lap-row {
   align-items: center;
 }
 
+/* 英語ドリル */
+.btn-drill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.menu-sub {
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+.drill-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.drill-progress {
+  font-size: 15px;
+  font-weight: bold;
+  color: var(--color-muted);
+}
+
+.drill-card {
+  background: #fff;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  padding: 18px 14px;
+  margin-bottom: 14px;
+  text-align: center;
+}
+
+.drill-type {
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+.drill-ja {
+  font-size: 28px;
+  font-weight: bold;
+  margin: 6px 0 2px;
+}
+
+.drill-hint {
+  font-size: 13px;
+  color: var(--color-muted);
+}
+
+.drill-input {
+  width: 100%;
+  font-size: 22px;
+  padding: 12px;
+  border: 2px solid var(--color-border);
+  border-radius: 10px;
+  margin-bottom: 12px;
+  text-align: center;
+}
+
+.drill-result {
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 14px;
+  text-align: center;
+}
+
+.drill-result.is-ok {
+  background: var(--color-good-bg);
+}
+
+.drill-result.is-ng {
+  background: #fff3dc;
+}
+
+.drill-mark {
+  font-size: 16px;
+  font-weight: bold;
+}
+
+.drill-result.is-ok .drill-mark {
+  color: var(--color-good);
+}
+
+.drill-result.is-ng .drill-mark {
+  color: #b45309;
+}
+
+.drill-answer {
+  font-size: 26px;
+  font-weight: bold;
+  margin-top: 4px;
+}
+
+.drill-yours {
+  font-size: 13px;
+  color: var(--color-muted);
+  margin-top: 4px;
+}
+
+.drill-summary {
+  text-align: center;
+  margin: 10px 0 16px;
+}
+
+.drill-score {
+  font-size: 26px;
+  font-weight: bold;
+}
+
+.drill-wrong {
+  padding-left: 20px;
+  margin: 4px 0 16px;
+  line-height: 1.8;
+}

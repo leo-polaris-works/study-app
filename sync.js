@@ -10,6 +10,8 @@ const FETCH_PARALLEL = 4;
 const RECORD_FILE_PATTERN = /^(\d{8})-\d{6}-[a-z0-9]+\.json$/;
 const PLAN_FILE_PATTERN = /^plan-\d{8}-\d{6}-[a-z0-9]+\.json$/;
 const REVIEW_FILE_PATTERN = /^review-\d{8}\.json$/;
+const DRILL_FILE_PATTERN = /^drill-\d{8}-\d{6}-[a-z0-9]+\.json$/;
+const BANK_FILE_PATTERN = /^bank-[a-z0-9-]+\.json$/;
 
 let syncSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -113,7 +115,7 @@ function getSyncSummary() {
     locked: lock.locked,
     lockReason: lock.reason,
     mode: cfg ? cfg.mode : null,
-    pending: pendingIds().length + pendingPlanIds().length + pendingReviewIds().length,
+    pending: pendingIds().length + pendingPlanIds().length + pendingReviewIds().length + pendingDrillIds().length + pendingBankIds().length,
     running: syncState.running,
     error: syncState.error,
     notice: syncState.notice,
@@ -185,6 +187,8 @@ const DOC_KINDS = {
   record: { find: (id) => findRecord(id), apply: (d, p, sha) => applyRemoteRecord(d, p, sha), valid: (d) => isValidRecord(d), path: (d) => defaultRecordPath(d), pending: () => pendingIds(), done: (id) => clearPending(id), label: (d, sha) => (d.deleted ? '削除' : sha ? '修正' : '記録') },
   plan: { find: (id) => findPlan(id), apply: (d, p, sha) => applyRemotePlan(d, p, sha), valid: (d) => isValidPlan(d), path: (d) => defaultPlanPath(d), pending: () => pendingPlanIds(), done: (id) => clearPendingPlan(id), label: (d) => (d.deleted ? '計画の削除' : '計画') },
   review: { find: (id) => findReview(id), apply: (d, p, sha) => applyRemoteReview(d, p, sha), valid: (d) => isValidReview(d), path: (d) => defaultReviewPath(d), pending: () => pendingReviewIds(), done: (id) => clearPendingReview(id), label: () => 'がんばること' },
+  drill: { find: (id) => findDrill(id), apply: (d, p, sha) => applyRemoteDrill(d, p, sha), valid: (d) => isValidDrill(d), path: (d) => defaultDrillPath(d), pending: () => pendingDrillIds(), done: (id) => clearPendingDrill(id), label: () => '英語ドリル' },
+  bank: { find: (id) => findBank(id), apply: (d, p, sha) => applyRemoteBank(d, p, sha), valid: (d) => isValidBank(d), path: (d) => defaultBankPath(d), pending: () => pendingBankIds(), done: (id) => clearPendingBank(id), label: () => '英語ドリルの問題' },
 };
 
 function parseDocText(kind, text, expectedId) {
@@ -253,7 +257,7 @@ async function doFlush() {
   const result = { sent: 0, adopted: 0 };
   const cfg = loadSyncConfig();
   if (!cfg || cfg.mode === 'read' || getLockState().locked) return result;
-  for (const kind of ['record', 'plan', 'review']) {
+  for (const kind of ['record', 'plan', 'review', 'drill', 'bank']) {
     const k = DOC_KINDS[kind];
     for (const id of k.pending()) {
       const record = k.find(id);
@@ -359,6 +363,14 @@ async function fetchTargets(cfg, targets) {
   return result;
 }
 
+// 英語ドリルの回答：月のフォルダをすべて見る（出し直しの計算に、これまでの回答がすべて要るため）
+async function listDrillTargets(cfg) {
+  const months = (await githubListDir(cfg, 'drills', 'dir')).map((x) => x.name).filter((n) => /^\d{4}-\d{2}$/.test(n));
+  let targets = [];
+  for (const month of months) targets = targets.concat(await listDocTargets(cfg, 'drill', `drills/${month}`, DRILL_FILE_PATTERN));
+  return targets;
+}
+
 async function doPull(cfg) {
   await githubGetRepo(cfg); // 鍵・保存先が正しいかを先に確かめる（401・404 をここで見つける）
 
@@ -366,7 +378,9 @@ async function doPull(cfg) {
   const cutoff = shiftDate(todayStr, -PULL_WINDOW_DAYS);
   const targets = (await listRecordTargets(cfg, monthsBetween(cutoff, todayStr), cutoff.replace(/-/g, '')))
     .concat(await listDocTargets(cfg, 'plan', 'plans', PLAN_FILE_PATTERN))
-    .concat(await listDocTargets(cfg, 'review', 'reviews', REVIEW_FILE_PATTERN));
+    .concat(await listDocTargets(cfg, 'review', 'reviews', REVIEW_FILE_PATTERN))
+    .concat(await listDocTargets(cfg, 'bank', 'drill-bank', BANK_FILE_PATTERN))
+    .concat(await listDrillTargets(cfg));
   return fetchTargets(cfg, targets);
 }
 
