@@ -50,6 +50,7 @@ const DEFAULT_MASTERS = {
   // やったこと（何のためにやったか）
   activity: [
     { id: 'a-pre', label: '予習', active: true },
+    { id: 'a-juku', label: '塾', active: true },
     { id: 'a-review-week', label: '復習（今週の授業）', active: true },
     { id: 'a-review-past', label: '復習（先週以前）', active: true },
     { id: 'a-test', label: 'テスト対策', active: true },
@@ -157,21 +158,23 @@ const DEFAULT_MASTERS = {
     { id: 'i-nounder', label: 'そもそも分からない', group: 'わからなかった', active: true },
     { id: 'i-before', label: '前の内容があやしい', group: 'わからなかった', active: true },
     { id: 'i-memo', label: '覚えきれない', group: 'わからなかった', active: true },
-    { id: 'i-word', label: '文章題・記述', group: 'わからなかった', active: true },
+    { id: 'i-word', label: '文章題・記述', group: 'わからなかった', active: false },
     { id: 'i-grammar', label: '文法・長文', group: 'わからなかった', active: true },
-    { id: 'i-seeans', label: '見れば分かる', group: 'やり方・復習', active: true },
-    { id: 'i-again', label: 'また間違えた', group: 'やり方・復習', active: true },
+    { id: 'i-seeans', label: '見れば分かる', group: 'やり方・復習', active: false },
+    { id: 'i-again', label: 'また間違えた', group: 'やり方・復習', active: false },
     { id: 'i-forgot', label: '前のを忘れた', group: 'やり方・復習', active: true },
     { id: 'i-sleepy', label: '眠い・疲れた', group: '体調・気持ち・時間', active: true },
-    { id: 'i-phone', label: 'スマホが気になる', group: '体調・気持ち・時間', active: true },
+    { id: 'i-phone', label: 'スマホが気になる', group: '体調・気持ち・時間', active: false },
     { id: 'i-mood', label: '気が乗らない', group: '体調・気持ち・時間', active: true },
-    { id: 'i-time', label: '時間が足りない', group: '体調・気持ち・時間', active: true },
+    { id: 'i-time', label: '時間が足りない', group: '体調・気持ち・時間', active: false },
   ],
 };
 
+// 12月に外した課題（一度も選ばれなかったもの）。端末に保存した選択肢でも「使わない」にする（master.js）
+const RETIRED_ISSUE_IDS = ['i-word', 'i-seeans', 'i-again', 'i-phone', 'i-time'];
+
 const MASTER_TITLES = {
   activity: 'やったこと',
-  field: '学習内容（時間）',
   material: '量の項目',
   duration: '合計時間',
   issue: '課題',

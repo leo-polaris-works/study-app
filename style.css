@@ -776,26 +776,6 @@ button.lap-row {
   margin: 4px 0 8px;
 }
 
-/* 学習内容（項目ごとに時間を選ぶ） */
-.remain-box {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: #fff7e6;
-  border: 1px solid #f0d9a8;
-  border-radius: 10px;
-  padding: 8px 12px;
-  margin: 8px 0;
-  font-size: 16px;
-  font-weight: bold;
-  text-align: center;
-}
-
-.remain-box.ok {
-  background: #e6f6ea;
-  border-color: #b7dfc0;
-}
-
 .time-row {
   padding: 6px 0;
   border-bottom: 1px solid #eee;
@@ -1709,19 +1689,6 @@ button.lap-row {
 .detail-subject-total {
   font-size: 12px;
   color: var(--color-muted);
-}
-
-.field-row {
-  display: grid;
-  grid-template-columns: 96px minmax(0, 1fr) 68px;
-  gap: 8px;
-  align-items: center;
-  font-size: 13px;
-  margin: 5px 0;
-}
-
-.field-row-value {
-  text-align: right;
 }
 
 .amount-row {

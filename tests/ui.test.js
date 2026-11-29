@@ -428,7 +428,7 @@ const chipByText = (root, text) => findAll(root, (e) => e.classSet.has('chip') &
 const buttonByText = (root, text) => findAll(root, (e) => e.tagName === 'button' && e.textContent === text)[0];
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-test('入力の全ページ（いつ→やったこと・教科→学習内容→量→正答率→課題→確認）を通して登録され、送信される', async () => {
+test('入力の全ページ（いつ→やったこと・教科→量→課題→確認）を通して登録され、送信される。学習内容・正答率は入力しない', async () => {
   const server = newServer();
   const ui = makeUi(server);
   await enterToken(ui, { token: TOKEN_W, mode: 'write' });
@@ -441,14 +441,10 @@ test('入力の全ページ（いつ→やったこと・教科→学習内容�
   await chipByText(body, 'テスト対策').click();
   await chipByText(body, '英語').click();
   await wait(250);
-  await chipByText(body, '残り').click();
-  assert.ok(!buttonByText(body, '次へ').disabled, '合計が合えば次へ進める');
-  await buttonByText(body, '次へ').click();
+  assert.deepStrictEqual(findAll(ui.$('stepper'), (e) => e.classSet.has('step-label')).map((e) => e.textContent), ['いつ', 'やったこと', '量', '課題', '確認']);
   const firstQty = findAll(body, (e) => e.classSet.has('chip') && /^\d+$/.test(e.textContent))[0];
   await firstQty.click();
   await buttonByText(body, '次へ').click();
-  await chipByText(body, '〜70%').click();
-  await wait(250);
   await chipByText(body, '特になし').click();
   await wait(250);
   await buttonByText(body, '登録する').click();
@@ -463,8 +459,8 @@ test('入力の全ページ（いつ→やったこと・教科→学習内容�
   assert.strictEqual(rec.subject, '英語');
   assert.strictEqual(rec.activity.label, 'テスト対策');
   assert.strictEqual(rec.totalMinutes, 50);
-  assert.strictEqual(rec.fields[0].minutes, 50);
-  assert.strictEqual(rec.accuracy.label, '〜70%');
+  assert.deepStrictEqual(rec.fields, []);
+  assert.strictEqual(rec.accuracy, null);
   assert.deepStrictEqual(rec.issues, []);
   assert.strictEqual(rec.deleted, false);
   assert.strictEqual(rec.device.kind, 'Android');
@@ -559,9 +555,7 @@ test('学習計画の結果：遅れ・目安の日に間に合わない周が�
   p.name = '後ろ寄り';
   p.startDate = ui.ctx.shiftDate(today, -10);
   p.testDate = ui.ctx.shiftDate(today, 12);
-  const months = ui.ctx.planMonths(p.startDate, p.testDate);
-  p.months = months.map((m, i) => ({ month: m.month, percent: i === months.length - 1 ? 100 : 0 }));
-  if (months.length === 1) p.months[0].percent = 100;
+  p.months = ui.ctx.defaultPlanMonths(p.startDate, p.testDate);
   p.items = [{ materialId: 'm-sc-work', subject: '理科', label: 'ワーク', unit: 'ページ', amount: 400, laps: 2, lapMarks: [] }];
   p.firstAccuracy = 0.95;
   ui.ctx.savePlan(p);
@@ -596,12 +590,8 @@ test('テスト用（localhost）：鍵なしで開き、記録・計画は端�
   await chipByText(body, 'テスト対策').click();
   await chipByText(body, '英語').click();
   await wait(250);
-  await chipByText(body, '残り').click();
-  await buttonByText(body, '次へ').click();
   await findAll(body, (e) => e.classSet.has('chip') && /^\d+$/.test(e.textContent))[0].click();
   await buttonByText(body, '次へ').click();
-  await chipByText(body, '〜70%').click();
-  await wait(250);
   await chipByText(body, '特になし').click();
   await wait(250);
   await buttonByText(body, '登録する').click();
@@ -622,7 +612,7 @@ test('テスト用（localhost）：鍵なしで開き、記録・計画は端�
   assert.strictEqual(server.log.length, 0, '鍵を入れても通信しない');
 });
 
-// 入力を課題のページまで進める（いつ→やったこと・教科→学習内容→量→正答率）
+// 入力を課題のページまで進める（いつ→やったこと・教科→量）
 async function inputUntilIssue(ui) {
   const body = ui.$('step-body');
   await ui.$('menu-record').click();
@@ -631,12 +621,8 @@ async function inputUntilIssue(ui) {
   await chipByText(body, 'テスト対策').click();
   await chipByText(body, '理科').click();
   await wait(250);
-  await chipByText(body, '残り').click();
-  await buttonByText(body, '次へ').click();
   await findAll(body, (e) => e.classSet.has('chip') && /^\d+$/.test(e.textContent))[0].click();
   await buttonByText(body, '次へ').click();
-  await chipByText(body, '〜50%').click();
-  await wait(250);
   return body;
 }
 
@@ -670,7 +656,7 @@ test('わからなかったところ：「わからなかった」の課題を�
   await chipByText(ui.$('review-tabs'), 'ノート').click();
   const list = ui.$('review-list');
   assert.ok(/理科（1）/.test(list.textContent) && /化学反応式の係数/.test(list.textContent));
-  assert.ok(/そもそも分からない/.test(list.textContent) && /正答率 〜50%/.test(list.textContent));
+  assert.ok(/そもそも分からない/.test(list.textContent) && !/正答率/.test(list.textContent));
   assert.strictEqual(ui.$('review-note-count').textContent, 'まだ 1件　わかった 0件');
 
   await buttonByText(list, 'わかった').click();
@@ -719,7 +705,7 @@ test('わからなかったところ：書かなければ unclear は付かな�
   assert.ok(!('unclear' in after));
 });
 
-test('振り返り：最初は今週。上に「勉強した時間」（時間帯×曜日の表）、その下に観点（教科／学習内容／量／課題）。週を戻れ、今週より先には進めない。赤の警告や「未達」は出ない', async () => {
+test('振り返り：最初は今週。上に「勉強した時間」（時間帯×曜日の表）、その下に観点（教科／量／課題）。週を戻れ、今週より先には進めない。赤の警告や「未達」は出ない', async () => {
   const ui = makeUi(newServer());
   await enterToken(ui, { token: TOKEN_W, mode: 'write' });
   ui.ctx.seedSampleData();
@@ -737,15 +723,12 @@ test('振り返り：最初は今週。上に「勉強した時間」（時間�
   // 観点は月・テストまでと同じ。最初は教科
   assert.deepStrictEqual(
     findAll(body, (e) => e.classSet.has('seg')).map((e) => e.textContent),
-    ['教科', '学習内容', '量', '課題']
+    ['教科', '量', '課題']
   );
   assert.strictEqual(count('subj-row'), 5);
   const subjectText = body.textContent;
   assert.ok(/やったことの内訳/.test(subjectText), subjectText);
 
-  await chipByText(body, '学習内容').click();
-  assert.ok(count('field-row') >= 2 && count('band-grid') === 1);
-  const fieldText = body.textContent;
 
   await chipByText(body, '量').click();
   const amountText = body.textContent;
@@ -754,7 +737,7 @@ test('振り返り：最初は今週。上に「勉強した時間」（時間�
   await chipByText(body, '課題').click();
   const issueText = body.textContent;
   assert.ok(/そもそも分からない理科\d回/.test(issueText) && /課題なしの記録 \d回/.test(issueText), issueText);
-  assert.ok(!/未達|サボ|足りない/.test(subjectText + fieldText + amountText + issueText));
+  assert.ok(!/未達|サボ|足りない|正答率/.test(subjectText + amountText + issueText));
 
   assert.ok(ui.$('review-week-label').textContent.startsWith('今週'));
   assert.ok(ui.$('btn-review-next').disabled);
@@ -881,7 +864,7 @@ test('学習計画の結果：計画の開始日が取り込み範囲より前�
   assert.ok(ui.$('plan-result-body').textContent.includes('この端末にある記録で表示しています'));
 });
 
-test('振り返り：タブは「今週／月／テストまで／ノート」。月・テストまでも観点（教科／学習内容／量／課題）を切り替える。「テストまで」は計画があるときだけ。赤の警告や「未達」は出ない', async () => {
+test('振り返り：タブは「今週／月／テストまで／ノート」。月・テストまでも観点（教科／量／課題）を切り替える。「テストまで」は計画があるときだけ。赤の警告や「未達」は出ない', async () => {
   const ui = makeUi(newServer());
   await enterToken(ui, { token: TOKEN_W, mode: 'write' });
   const body = ui.$('review-detail-body');
@@ -910,14 +893,11 @@ test('振り返り：タブは「今週／月／テストまで／ノート」�
   assert.ok(label().startsWith('今月 '), label());
   assert.ok(count('trend-col') >= 4 && count('trend-col') <= 6, '月は週ごとの棒');
   assert.strictEqual(count('trend-legend-item'), 5);
-  assert.deepStrictEqual(chips(body), ['教科', '学習内容', '量', '課題']);
+  assert.deepStrictEqual(chips(body), ['教科', '量', '課題']);
   assert.strictEqual(count('subj-row'), 5);
   const subjectText = body.textContent;
-  assert.ok(/^勉強した時間\d+日・/.test(subjectText) && /やったことの内訳/.test(subjectText) && /回・正答率 〜\d+%くらい/.test(subjectText), subjectText);
+  assert.ok(/^勉強した時間\d+日・/.test(subjectText) && /やったことの内訳/.test(subjectText) && /\d+回/.test(subjectText) && !/正答率/.test(subjectText), subjectText);
 
-  await chipByText(body, '学習内容').click();
-  const fieldText = body.textContent;
-  assert.ok(count('field-row') >= 2 && count('subj-row') === 0 && /計算/.test(fieldText), fieldText);
 
   await chipByText(body, '量').click();
   const amountText = body.textContent;
@@ -958,7 +938,7 @@ test('振り返り：タブは「今週／月／テストまで／ノート」�
   assert.deepStrictEqual(chips(ui.$('review-tabs')), ['今週', '月', 'ノート']);
   assert.ok(!ui.$('review-panel-summary').hidden);
 
-  assert.ok(!/未達|サボ|足りない/.test(subjectText + fieldText + amountText + testText));
+  assert.ok(!/未達|サボ|足りない/.test(subjectText + amountText + testText));
 });
 
 test('振り返り：月でも、取り込み範囲より前の月に移ると、その月の記録を保存先から取る', async () => {
@@ -978,6 +958,82 @@ test('振り返り：月でも、取り込み範囲より前の月に移ると�
   assert.ok(ui.ctx.findRecord(old.id));
   assert.ok(/勉強した時間1日・50分/.test(ui.$('review-detail-body').textContent), ui.$('review-detail-body').textContent);
   assert.strictEqual(server.requests('PUT').length, 0);
+});
+
+test('入力の選択肢：やったことに「塾」があり、使われなかった課題5つは出ない。「続けて入力」は前の記録の日付と時間帯を引き継ぐ', async () => {
+  const ui = makeUi(newServer());
+  await enterToken(ui, { token: TOKEN_W, mode: 'write' });
+  const body = ui.$('step-body');
+  await ui.$('menu-record').click();
+  // 日付を前の日・時間帯を朝にして、塾で登録する
+  const yesterday = ui.ctx.run('shiftDate(formatDate(new Date()), -1)');
+  ui.ctx.run(`form.date = '${yesterday}'; form.timeBandId = 'tb-morning'; renderStep()`);
+  await chipByText(body, '60分').click();
+  await buttonByText(body, '次へ').click();
+  assert.ok(chipByText(body, '塾'), '「塾」がある');
+  await chipByText(body, '塾').click();
+  await chipByText(body, '数学').click();
+  await wait(250);
+  await findAll(body, (e) => e.classSet.has('chip') && /^\d+$/.test(e.textContent))[0].click();
+  await buttonByText(body, '次へ').click();
+  ['スマホが気になる', '時間が足りない', '見れば分かる', 'また間違えた', '文章題・記述'].forEach((t) => assert.ok(!chipByText(body, t), t + ' は出ない'));
+  assert.ok(chipByText(body, '眠い・疲れた') && chipByText(body, '覚えきれない'));
+  await chipByText(body, '特になし').click();
+  await wait(250);
+  await buttonByText(body, '登録する').click();
+  await ui.settle();
+  const first = ui.ctx.loadActiveRecords()[0];
+  assert.strictEqual(first.activity.label, '塾');
+
+  await ui.$('btn-done-again').click();
+  assert.strictEqual(ui.ctx.run('form.date'), yesterday, '日付を引き継ぐ');
+  assert.strictEqual(ui.ctx.run('form.timeBandId'), 'tb-morning', '時間帯を引き継ぐ');
+  ui.ctx.goTo('screen-top');
+  await ui.$('menu-record').click();
+  assert.strictEqual(ui.ctx.run('form.date'), ui.ctx.run('formatDate(new Date())'), 'TOP から始めたら今日');
+});
+
+test('選択肢の更新：端末に保存した選択肢にも1回だけ反映する（「塾」を足し、外した課題を使わないに）。自分で足した項目は残る', async () => {
+  const first = makeUi(newServer(), { hostname: 'localhost', search: '?dev=1' });
+  const issues = first.ctx.getMaster('issue').map((i) => Object.assign(i, { active: true }));
+  issues.push({ id: 'issue-uabc', label: '自分で足した課題', group: 'わからなかった', active: true });
+  const acts = first.ctx.getMaster('activity').filter((a) => a.id !== 'a-juku');
+  first.store.set('study_master_v1', JSON.stringify({ issue: issues, activity: acts }));
+  first.store.delete('study_master_rev');
+  const again = makeUi(newServer(), { hostname: 'localhost', search: '?dev=1', store: first.store });
+  const active = again.ctx.getActiveMaster('issue').map((i) => i.id);
+  ['i-word', 'i-seeans', 'i-again', 'i-phone', 'i-time'].forEach((id) => assert.ok(!active.includes(id), id));
+  assert.ok(active.includes('issue-uabc') && active.includes('i-sleepy'));
+  assert.strictEqual(again.ctx.getMaster('activity')[1].id, 'a-juku');
+  // 2回目は何もしない（使わないにした課題を、あとで戻しても変わらない）
+  const store = JSON.parse(first.store.get('study_master_v1'));
+  store.issue.find((i) => i.id === 'i-time').active = true;
+  first.store.set('study_master_v1', JSON.stringify(store));
+  const third = makeUi(newServer(), { hostname: 'localhost', search: '?dev=1', store: first.store });
+  assert.ok(third.ctx.getActiveMaster('issue').some((i) => i.id === 'i-time'));
+});
+
+test('前の版の記録を直しても、学習内容・正答率は残る（合計時間を変えたら学習内容は外す）', async () => {
+  const server = newServer();
+  const ui = makeUi(server);
+  await enterToken(ui, { token: TOKEN_W, mode: 'write' });
+  const today = ui.ctx.formatDate(new Date());
+  const old = sampleRecord({ id: today.replace(/-/g, '') + '-070000-oldx', date: today });
+  ui.ctx.saveRecord(old);
+  ui.ctx.startEdit(old.id);
+  assert.ok(/学習内容/.test(ui.$('step-body').textContent) && /正答率/.test(ui.$('step-body').textContent), '確認に前の内容が出る');
+  await buttonByText(ui.$('step-body'), '更新する').click();
+  await ui.settle();
+  const kept = ui.ctx.findRecord(old.id);
+  const j = (x) => JSON.stringify(x);
+  assert.strictEqual(j(kept.fields), j(old.fields));
+  assert.strictEqual(j(kept.accuracy), j(old.accuracy));
+  ui.ctx.startEdit(old.id);
+  ui.ctx.run("form.durationId = getMaster('duration').find((d) => d.minutes === 30).id; renderStep()");
+  await buttonByText(ui.$('step-body'), '更新する').click();
+  await ui.settle();
+  assert.strictEqual(j(ui.ctx.findRecord(old.id).fields), '[]');
+  assert.strictEqual(j(ui.ctx.findRecord(old.id).accuracy), j(old.accuracy));
 });
 
 // 計画を端末で作る（開始日は today から startOffset 日、テストは 21 日後）

@@ -338,7 +338,7 @@ $('menu-review').addEventListener('click', () => openReview());
 $('menu-plan').addEventListener('click', () => openPlans());
 
 $('menu-settings').addEventListener('click', () => {
-  settingsTab = settingsTab || 'field';
+  settingsTab = settingsTab && MASTER_TITLES[settingsTab] ? settingsTab : 'activity';
   renderSettings();
   showScreen('screen-settings');
 });
@@ -358,9 +358,7 @@ $('btn-clear-sample').addEventListener('click', () => {
 const STEPS = [
   { key: 'when', label: 'いつ' },
   { key: 'activity', label: 'やったこと' },
-  { key: 'fields', label: '学習内容' },
   { key: 'amount', label: '量' },
-  { key: 'accuracy', label: '正答率' },
   { key: 'issue', label: '課題' },
   { key: 'confirm', label: '確認' },
 ];
@@ -376,16 +374,15 @@ function newForm() {
     durationId: null,
     subject: null,
     activityId: null,
-    alloc: {},
     qty: {},
-    accuracy: null,
     issueIds: [],
     issueOther: false,
     issueOtherText: '',
     unclearText: '',
     unclearResolvedAt: null,
-    done: { when: false, amount: false, accuracy: false, issue: false },
+    done: { when: false, amount: false, issue: false },
     editing: null,
+    keep: null, // 直す記録の、前の版で入れた学習内容・正答率（いまの入力にはない項目。そのまま残す）
   };
 }
 
@@ -398,23 +395,23 @@ function totalMinutes() {
   return d ? d.minutes : 0;
 }
 
-function allocSum() {
-  return Object.values(form.alloc).reduce((a, b) => a + b, 0);
-}
-
 function selectedMaterials() {
   return getMaster('material').filter((m) => form.qty[m.id]);
 }
 
 function resetSubjectDependents() {
-  form.alloc = {};
   form.qty = {};
   form.done.amount = false;
 }
 
-function startInput() {
+// 「続けて入力」のときは、前の記録の日付と時間帯を引き継ぐ（まとめて記録するときの手間を減らす）
+function startInput(prev) {
   if (isReadOnly()) return;
   form = newForm();
+  if (prev) {
+    form.date = prev.date;
+    if (prev.timeBand && findById(getActiveMaster('timeband'), prev.timeBand.id)) form.timeBandId = prev.timeBand.id;
+  }
   stepIndex = 0;
   renderStep();
   showScreen('screen-input');
@@ -426,12 +423,8 @@ function isStepDone(key) {
       return form.done.when && !!form.durationId;
     case 'activity':
       return !!form.activityId && !!form.subject;
-    case 'fields':
-      return totalMinutes() > 0 && allocSum() === totalMinutes();
     case 'amount':
       return form.done.amount;
-    case 'accuracy':
-      return form.done.accuracy;
     case 'issue':
       return form.done.issue;
     default:
@@ -498,9 +491,7 @@ function renderStep() {
   const renderers = {
     when: renderWhenStep,
     activity: renderActivityStep,
-    fields: renderFieldsStep,
     amount: renderAmountStep,
-    accuracy: renderAccuracyStep,
     issue: renderIssueStep,
     confirm: renderConfirmStep,
   };
@@ -572,10 +563,7 @@ function renderWhenStep(body) {
   getActiveMaster('duration').forEach((d) => {
     durChips.appendChild(
       makeChip(d.label, form.durationId === d.id, () => {
-        if (form.durationId !== d.id) {
-          form.durationId = d.id;
-          form.alloc = {};
-        }
+        form.durationId = d.id;
         renderStep();
       })
     );
@@ -625,78 +613,7 @@ function renderActivityStep(body) {
   body.appendChild(subjChips);
 }
 
-// 3. 学習内容（何に何分かけたか。項目ごとに時間を選び、合計を「いつ」の合計時間に合わせる）
-function renderFieldsStep(body) {
-  const total = totalMinutes();
-  stepTitle(body, '何に何分かけた？');
-  const remainBox = el('div', 'remain-box');
-  body.appendChild(remainBox);
-
-  const nextBtn = el('button', 'btn btn-primary btn-big', '次へ');
-  nextBtn.addEventListener('click', advance);
-
-  // 項目ごとの時間チップ：合計以下の選択肢のうち小さいほうから6個（1行に収める。大きい時間は「残り」）
-  const timeChipValues = getActiveMaster('duration')
-    .map((d) => d.minutes)
-    .filter((v) => v <= total)
-    .slice(0, 6);
-  const refreshers = [];
-  const refreshAll = () => {
-    const remaining = total - allocSum();
-    remainBox.textContent = remaining === 0 ? '合計が合いました' : `残り ${remaining}分`;
-    remainBox.classList.toggle('ok', remaining === 0);
-    nextBtn.disabled = remaining !== 0;
-    refreshers.forEach((r) => r());
-  };
-
-  fieldsForSubject(form.subject).forEach((f) => {
-    const row = el('div', 'time-row');
-    row.appendChild(el('div', 'time-name', f.label));
-    const chips = el('div', 'chips-oneline chips-time');
-    const defs = timeChipValues.map((v) => ({ label: String(v), rest: false, v }));
-    defs.push({ label: '残り', rest: true });
-
-    const remainingFor = () => total - (allocSum() - (form.alloc[f.id] || 0));
-    const valueOf = (def) => (def.rest ? remainingFor() : def.v);
-    const isSelected = (def) => {
-      const own = form.alloc[f.id] || 0;
-      return own > 0 && (def.rest ? !timeChipValues.includes(own) : own === def.v);
-    };
-
-    const chipEls = defs.map((def) => {
-      const chip = makeChip(def.label, false, () => {
-        if (isSelected(def)) {
-          delete form.alloc[f.id];
-        } else {
-          const value = valueOf(def);
-          if (value <= 0 || value > remainingFor()) return;
-          form.alloc[f.id] = value;
-        }
-        refreshAll();
-      });
-      chips.appendChild(chip);
-      return chip;
-    });
-
-    refreshers.push(() => {
-      chipEls.forEach((chip, i) => {
-        const def = defs[i];
-        const selected = isSelected(def);
-        chip.classList.toggle('selected', selected);
-        const value = valueOf(def);
-        chip.disabled = !selected && (value <= 0 || value > remainingFor());
-      });
-    });
-
-    row.appendChild(chips);
-    body.appendChild(row);
-  });
-
-  body.appendChild(nextBtn);
-  refreshAll();
-}
-
-// 4. 量（何をどれだけやったか。教科ごとの教材・作業を縦に並べ、行ごとに直接選ぶ。1つ以上必須）
+// 3. 量（何をどれだけやったか。教科ごとの教材・作業を縦に並べ、行ごとに直接選ぶ。1つ以上必須）
 function renderAmountStep(body) {
   stepTitle(body, '何をどれくらいやった？');
   const nextBtn = el('button', 'btn btn-primary btn-big', '次へ');
@@ -793,32 +710,7 @@ function renderAmountStep(body) {
   updateNext();
 }
 
-// 5. 正答率
-function renderAccuracyStep(body) {
-  stepTitle(body, '正答率は？', 'その回に解いた問題のうち○だった割合（×直しの回は、直せた割合）');
-  const chips = el('div', 'chips chips-big');
-  ACCURACY_LEVELS.forEach((a) => {
-    chips.appendChild(
-      makeChip(a.label, form.accuracy === a.level, () => {
-        form.accuracy = a.level;
-        form.done.accuracy = true;
-        renderStep();
-        goNextSoon();
-      })
-    );
-  });
-  chips.appendChild(
-    makeChip('測っていない', form.done.accuracy && form.accuracy === null, () => {
-      form.accuracy = null;
-      form.done.accuracy = true;
-      renderStep();
-      goNextSoon();
-    })
-  );
-  body.appendChild(chips);
-}
-
-// 6. 課題（複数選択・上限3つ。「その他」は自由入力できる）
+// 4. 課題（複数選択・上限3つ。「その他」は自由入力できる）
 let issueWarnTimer = null;
 
 function issueCount() {
@@ -952,11 +844,10 @@ function hasUnclearIssue() {
   });
 }
 
-// 7. 確認
+// 5. 確認
 function buildRecord() {
   const band = findById(getMaster('timeband'), form.timeBandId);
   const activity = findById(getMaster('activity'), form.activityId);
-  const accuracy = form.accuracy ? ACCURACY_LEVELS.find((a) => a.level === form.accuracy) : null;
   const issueMaster = getMaster('issue');
   const now = new Date();
   const editing = form.editing;
@@ -971,15 +862,14 @@ function buildRecord() {
     totalMinutes: totalMinutes(),
     subject: form.subject,
     activity: { id: activity.id, label: activity.label },
-    fields: getMaster('field')
-      .filter((f) => form.alloc[f.id] > 0)
-      .map((f) => ({ id: f.id, label: f.label, minutes: form.alloc[f.id] })),
+    // 学習内容・正答率は入力しない（12月から）。前の版の記録を直すときは、合計時間が同じなら学習内容を残す
+    fields: form.keep && form.keep.minutes === totalMinutes() ? form.keep.fields : [],
     materials: selectedMaterials().map((m) => ({
       id: m.id,
       label: m.label,
       amount: m.unit !== 'なし' && form.qty[m.id] ? { value: form.qty[m.id], unit: m.unit } : null,
     })),
-    accuracy: accuracy ? { level: accuracy.level, label: accuracy.label } : null,
+    accuracy: form.keep ? form.keep.accuracy : null,
     issues: [
       ...form.issueIds
         .map((id) => findById(issueMaster, id))
@@ -1002,17 +892,19 @@ function appendRecordRows(list, r) {
   addConfirmRow(list, '教科', r.subject);
   addConfirmRow(list, 'やったこと', r.activity.label);
   addConfirmRow(list, '合計時間', `${r.totalMinutes}分`);
-  addConfirmRow(
-    list,
-    '学習内容',
-    r.fields.map((f) => `${f.label}　${f.minutes}分（${Math.round((f.minutes / r.totalMinutes) * 100)}%）`)
-  );
+  if (r.fields.length) {
+    addConfirmRow(
+      list,
+      '学習内容',
+      r.fields.map((f) => `${f.label}　${f.minutes}分（${Math.round((f.minutes / r.totalMinutes) * 100)}%）`)
+    );
+  }
   addConfirmRow(
     list,
     '量',
     r.materials.map((m) => (m.amount ? `${m.label}　${m.amount.value}${m.amount.unit}` : m.label))
   );
-  addConfirmRow(list, '正答率', r.accuracy ? r.accuracy.label : '測っていない');
+  if (r.accuracy) addConfirmRow(list, '正答率', r.accuracy.label);
   addConfirmRow(
     list,
     '課題',
@@ -1060,20 +952,17 @@ function recordToForm(r) {
   f.durationId = duration ? duration.id : null;
   f.subject = r.subject;
   f.activityId = r.activity ? r.activity.id : null;
-  r.fields.forEach((x) => {
-    f.alloc[x.id] = x.minutes;
-  });
   r.materials.forEach((m) => {
     f.qty[m.id] = m.amount ? m.amount.value : true;
   });
-  f.accuracy = r.accuracy ? r.accuracy.level : null;
+  f.keep = { fields: r.fields, accuracy: r.accuracy, minutes: r.totalMinutes };
   f.issueIds = r.issues.filter((i) => i.id !== 'i-free').map((i) => i.id);
   const free = r.issues.find((i) => i.id === 'i-free');
   f.issueOther = !!free;
   f.issueOtherText = free ? free.text || '' : '';
   f.unclearText = r.unclear ? r.unclear.text : '';
   f.unclearResolvedAt = r.unclear ? r.unclear.resolvedAt : null;
-  f.done = { when: true, amount: true, accuracy: true, issue: true };
+  f.done = { when: true, amount: true, issue: true };
   f.editing = { id: r.id, createdAt: r.createdAt, device: r.device };
   return f;
 }
@@ -1101,8 +990,8 @@ function renderRecordsList() {
   list.forEach((r) => {
     const item = el('button', 'record-item');
     item.appendChild(el('div', 'record-item-main', `${displayDate(r.date)}　${r.subject}・${r.activity.label}`));
-    const fields = r.fields.map((f) => f.label).join('、');
-    item.appendChild(el('div', 'record-item-sub', `${r.totalMinutes}分　${fields}`));
+    const amounts = r.materials.map((m) => (m.amount ? `${m.label} ${m.amount.value}${m.amount.unit}` : m.label)).join('、');
+    item.appendChild(el('div', 'record-item-sub', `${r.totalMinutes}分　${amounts}`));
     item.addEventListener('click', () => openRecordDetail(r.id));
     box.appendChild(item);
   });
@@ -1143,7 +1032,10 @@ $('btn-detail-delete').addEventListener('click', () => {
 });
 
 // --- 登録結果 ---
+let lastDoneRecord = null; // 「続けて入力」で日付・時間帯を引き継ぐ
+
 function renderDone(record, updated) {
+  lastDoneRecord = record;
   $('done-title').textContent = updated ? '更新しました' : '登録しました';
   const dayMinutes = dayTotalMinutes(record.date);
   const weekDays = weekSummary().dayCount;
@@ -1216,7 +1108,7 @@ function renderDoneLap(record) {
 }
 
 $('btn-done-again').addEventListener('click', () => {
-  startInput();
+  startInput(lastDoneRecord);
 });
 $('btn-done-top').addEventListener('click', () => goTo('screen-top'));
 

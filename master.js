@@ -56,3 +56,30 @@ function autoTimeBandId(date = new Date()) {
   });
   return picked ? picked.id : null;
 }
+
+// 選択肢の更新（12月：「塾」を足し、使われなかった課題を外す）を、端末に保存した選択肢にも1回だけ反映する。
+// 済んだかどうかは別のキーに残し、選択肢の保存データは変える必要があるときだけ書き換える
+const MASTER_REV_KEY = 'study_master_rev';
+const MASTER_REVISION = 2;
+
+function migrateMasters() {
+  if (Number(localStorage.getItem(MASTER_REV_KEY) || 1) >= MASTER_REVISION) return;
+  const store = readMasterStore();
+  let changed = false;
+  if (Array.isArray(store.issue)) {
+    store.issue.forEach((i) => {
+      if (RETIRED_ISSUE_IDS.includes(i.id) && i.active) {
+        i.active = false;
+        changed = true;
+      }
+    });
+  }
+  if (Array.isArray(store.activity) && !store.activity.some((a) => a.id === 'a-juku')) {
+    store.activity.splice(1, 0, JSON.parse(JSON.stringify(DEFAULT_MASTERS.activity.find((a) => a.id === 'a-juku'))));
+    changed = true;
+  }
+  if (changed) localStorage.setItem(MASTER_KEY, JSON.stringify(store));
+  localStorage.setItem(MASTER_REV_KEY, String(MASTER_REVISION));
+}
+
+migrateMasters();
