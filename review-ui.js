@@ -75,7 +75,7 @@ function requestReviewRange(from, to, plan) {
 $('btn-review-prev').addEventListener('click', () => moveReviewWeek(-7));
 $('btn-review-next').addEventListener('click', () => moveReviewWeek(7));
 
-// 今週：勉強した時間（時間帯×曜日の表）と、観点（教科／学習内容／量／課題）。月・テストまでと同じ並び
+// 今週：勉強した時間（時間帯×曜日の表）と、観点（教科／量／課題／ドリル）。月・テストまでと同じ並び
 function renderReviewSummary() {
   const today = todayStr();
   const thisWeek = startOfWeekStr(parseDate(today));

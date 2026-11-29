@@ -692,6 +692,10 @@ function clearSampleData() {
   writeRecords(loadRecords().filter((r) => !isSampleId(r.id)));
   writePlans(loadPlans().filter((p) => p.id !== SAMPLE_PLAN_ID));
   writeBanks(loadBanks().filter((b) => b.id !== SAMPLE_BANK_ID));
+  // 見本の問題だけで答えたドリルも消す
+  const sampleOnly = (d) => d.items.length > 0 && d.items.every((it) => String(it.qid).startsWith('sample-'));
+  loadDrills().filter(sampleOnly).forEach((d) => clearPendingDrill(d.id));
+  writeDrills(loadDrills().filter((d) => !sampleOnly(d)));
 }
 
 // 英語ドリルの見本の問題（端末内だけ。送らない）

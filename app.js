@@ -23,6 +23,7 @@ function showScreen(id) {
     s.hidden = s.id !== id;
   });
   $('lap-dialog').hidden = true;
+  $('drill-miss-dialog').hidden = true;
   window.scrollTo(0, 0);
 }
 
@@ -312,7 +313,9 @@ function renderTopWeek(progress) {
   $('week-praise').hidden = !praise;
   $('week-praise').textContent = praise || '';
 
-  const gaps = subjectGaps(records, today);
+  // 英語ドリルをした日も、英語をした日として「○日あき」を数える
+  const drills = loadActiveDrills();
+  const gaps = subjectGaps(records, today, { 英語: drills.map((x) => x.date) });
   const box = $('week-subjects');
   box.innerHTML = '';
   const max = Math.max(1, ...Object.values(s.bySubject));
@@ -330,6 +333,26 @@ function renderTopWeek(progress) {
     row.appendChild(v);
     box.appendChild(row);
   });
+  renderTopDrillRow(box, drills, today);
+}
+
+// 英語ドリルの行（英ド）：棒の代わりに月〜日のマス（やった日を塗る）。今週の問題数・時間。最後にやった日から2日以上で「あき」
+function renderTopDrillRow(box, drills, today) {
+  if (!drills.length && !drillQuestions(loadBanks(), DRILL_TYPES).length) return;
+  const weekStart = startOfWeekStr();
+  const w = drillWeek(drills, weekStart, today);
+  const row = el('div', 'bar-row drill-week-row');
+  row.appendChild(el('span', 'bar-name', '英ド'));
+  const segs = el('div', 'drill-week-segs');
+  w.days.forEach((done, k) => {
+    const date = shiftDate(weekStart, k);
+    segs.appendChild(el('span', 'drill-week-seg' + (done ? ' is-done' : '') + (date === today ? ' is-today' : '') + (date > today ? ' is-future' : '')));
+  });
+  row.appendChild(segs);
+  const v = el('span', 'bar-value', w.count ? `${w.count}問・${w.minutes ? formatMinutes(w.minutes) : '1分未満'}` : '0問');
+  if (w.gap) v.appendChild(el('span', 'bar-gap', w.gap === Infinity ? 'しばらくあき' : `${w.gap}日あき`));
+  row.appendChild(v);
+  box.appendChild(row);
 }
 
 $('menu-record').addEventListener('click', () => {

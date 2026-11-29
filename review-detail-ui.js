@@ -2,7 +2,7 @@
 
 let detailPeriod = 'month'; // month＝月／test＝テストまで（計画があるときだけ）。振り返りのタブで決まる
 let detailAnchor = null; // 見ている期間に含まれる日
-let detailView = 'subject'; // subject＝教科／amount＝量／issue＝課題。今週・月・テストまでで共通
+let detailView = 'subject'; // subject＝教科／amount＝量／issue＝課題／drill＝英語ドリル。今週・月・テストまでで共通
 let detailPlanId = null; // 「テストまで」で見ている計画
 
 function resetReviewDetail() {
@@ -115,7 +115,7 @@ function renderTrend(body, records, range, today, list) {
   c.appendChild(el('div', 'field-note', '棒は週ごと（日付は週のはじめ）。棒の上の数字は分'));
 }
 
-// 観点を「教科／量／課題」で切り替える（今週・月・テストまで）
+// 観点を「教科／量／課題／ドリル」で切り替える（今週・月・テストまで）
 function renderDetailViews(body, records, list, range, plan, today) {
   const c = card(body);
   const sw = el('div', 'seg-group review-switch detail-switch');
@@ -125,6 +125,7 @@ function renderDetailViews(body, records, list, range, plan, today) {
       ['subject', '教科'],
       ['amount', '量'],
       ['issue', '課題'],
+      ['drill', 'ドリル'],
     ],
     detailView,
     (v) => {
@@ -133,7 +134,8 @@ function renderDetailViews(body, records, list, range, plan, today) {
     }
   );
   c.appendChild(sw);
-  if (detailView === 'amount') renderDetailAmounts(c, detailAmounts(records, range, plan, today), range, today);
+  if (detailView === 'drill') renderDrillView(c, range);
+  else if (detailView === 'amount') renderDetailAmounts(c, detailAmounts(records, range, plan, today), range, today);
   else if (!list.length) c.appendChild(el('div', 'field-note', 'この期間の記録はまだありません'));
   else if (detailView === 'issue') renderIssues(c, issueSummary(list));
   else renderDetailSubjects(c, list);
