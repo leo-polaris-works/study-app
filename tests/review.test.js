@@ -167,6 +167,14 @@ test('ヒント①教科の空き：最後の記録から7日以上の教科（�
   assert.ok(!kinds(ctx.weekHints(recs, WEEK, '2026-10-10')).includes('gap'), '日数は今日から数える（10/10 なら理科は6日）');
 });
 
+test('教科の空き：記録のほかに、その教科をした日（英語ドリルの日など）も数える', () => {
+  const recs = balanced().filter((r) => r.subject !== '英語');
+  assert.ok(ctx.subjectGaps(recs, SUN)['英語'] === Infinity, '英語の記録がなければ「しばらく」');
+  assert.deepStrictEqual(plain(Object.keys(ctx.subjectGaps(recs, SUN, { 英語: ['2026-10-10'] }))), [], '前の日にドリルをしていれば、あいていない');
+  assert.strictEqual(ctx.subjectGaps(recs, SUN, { 英語: ['2026-10-01'] })['英語'], 10);
+  assert.ok(ctx.subjectGaps(recs, SUN, { 英語: ['2026-10-12'] })['英語'] === Infinity, '未来の日は数えない');
+});
+
 test('ヒント②教科の偏り：今週の時間の半分以上が1教科（今週60分以上のとき）', () => {
   const recs = balanced();
   recs.push(rec({ date: '2026-10-09', subject: '英語', minutes: 120 })); // 英語150分／計270分

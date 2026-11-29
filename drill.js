@@ -121,8 +121,70 @@ function dueDrillCount(questions, state, today) {
   return questions.filter((q) => state[q.id] && !state[q.id].mastered && state[q.id].due && state[q.id].due <= today).length;
 }
 
-function masteredDrillCount(state) {
-  return Object.values(state).filter((s) => s.mastered).length;
+// --- 集計（TOP・振り返り） ---
+function drillsBetween(drills, from, to) {
+  return drills.filter((d) => !d.deleted && d.date >= from && d.date <= to);
+}
+
+function drillMinutes(list) {
+  return Math.round(list.reduce((a, d) => a + Math.max(0, Date.parse(d.finishedAt) - Date.parse(d.startedAt)), 0) / 60000);
+}
+
+const isDrillOk = (it) => it.correct === true && !it.skipped;
+
+// TOP の「英ド」の行：今週の曜日ごとにやったか（月〜日）・問題数・時間・あき（最後にやった日から2日以上。やったことがなければ Infinity）
+function drillWeek(drills, weekStart, today) {
+  const list = drillsBetween(drills, weekStart, shiftDate(weekStart, 6));
+  const dates = new Set(list.map((d) => d.date));
+  const last = drills.filter((d) => !d.deleted && d.date <= today).reduce((a, d) => (d.date > a ? d.date : a), '');
+  const gap = last ? daysUntil(last, today) : Infinity;
+  return {
+    days: [0, 1, 2, 3, 4, 5, 6].map((k) => dates.has(shiftDate(weekStart, k))),
+    count: list.reduce((a, d) => a + d.items.length, 0),
+    minutes: drillMinutes(list),
+    gap: gap >= 2 ? gap : null,
+  };
+}
+
+// 振り返りのグラフ：今週は日ごと、月・テストまでは週ごとの、問題数と○の数
+function drillBuckets(drills, range, today) {
+  const out = [];
+  let from = range.from;
+  while (from <= range.to) {
+    const weekEnd = shiftDate(startOfWeekStr(parseDate(from)), 6);
+    const to = range.kind === 'week' ? from : weekEnd < range.to ? weekEnd : range.to;
+    const items = [].concat(...drillsBetween(drills, from, to).map((d) => d.items));
+    out.push({ from, to, n: items.length, ok: items.filter(isDrillOk).length, future: from > today, current: from <= today && today <= to });
+    from = shiftDate(to, 1);
+  }
+  return out;
+}
+
+// 振り返りのまとめ：日数・問題数・時間・種類ごとの正答率・この期間に間違えた問題（この期間と今までの×の回数。多い順）
+function drillStats(drills, from, to, questionsById) {
+  const list = drillsBetween(drills, from, to);
+  const byType = {};
+  const missed = {};
+  list.forEach((d) =>
+    d.items.forEach((it) => {
+      const x = (byType[it.type] = byType[it.type] || { n: 0, ok: 0 });
+      x.n++;
+      if (isDrillOk(it)) x.ok++;
+      else missed[it.qid] = (missed[it.qid] || 0) + 1;
+    })
+  );
+  const upto = drillState(drills.filter((d) => !d.deleted && d.date <= to));
+  const hard = Object.keys(missed)
+    .filter((id) => upto[id] && questionsById[id])
+    .map((id) => ({ q: questionsById[id], wrong: missed[id], total: upto[id].wrong, mastered: upto[id].mastered }))
+    .sort((a, b) => b.wrong - a.wrong || b.total - a.total);
+  return {
+    days: new Set(list.map((d) => d.date)).size,
+    count: list.reduce((a, d) => a + d.items.length, 0),
+    minutes: drillMinutes(list),
+    byType,
+    hard,
+  };
 }
 
 // 端末ごとの設定：1回の問題数・出す種類・読み上げの速さ

@@ -127,6 +127,39 @@ test('声：遊びの声を外し、聞き取りやすい声を先に並べる�
   assert.strictEqual(ctx.pickVoice([v('Kyoko', 'ja-JP')], ''), null);
 });
 
+test('集計：TOP の英ド（曜日ごと・問題数・時間・あき）、振り返りのグラフ（日ごと・週ごとの問題数と○）、種類ごとの正答率、この期間に間違えた問題', () => {
+  const qs = { a: q('a', 'apple'), b: q('b', 'bird'), 'a:listen': Object.assign(q('a:listen', 'apple'), { type: 'listen', baseId: 'a' }) };
+  const L = (qid, ok) => ({ qid, type: 'listen', answer: '', correct: ok, skipped: false });
+  const drills = [
+    session('2026-11-20', [answer('a', true), answer('b', false)], 1),
+    session('2026-11-23', [answer('a', true), answer('b', false)], 2),
+    session('2026-11-30', [answer('a', true), L('a:listen', true)], 3),
+    session('2026-12-01', [answer('b', false)], 4),
+    session('2026-12-14', [answer('a', true)], 5),
+  ];
+  const w = ctx.drillWeek(drills, '2026-11-30', '2026-12-02');
+  assert.deepStrictEqual(plain(w.days), [true, true, false, false, false, false, false]);
+  assert.strictEqual(w.count, 3);
+  assert.strictEqual(w.gap, null, 'きのうやっていれば、あきにしない');
+  assert.strictEqual(ctx.drillWeek(drills, '2026-11-30', '2026-12-03').gap, 2, '1日あいたら、あき');
+  assert.strictEqual(ctx.drillWeek([], '2026-11-30', '2026-12-03').gap, Infinity);
+
+  const days = ctx.drillBuckets(drills, ctx.detailRange('week', '2026-11-30'), '2026-12-02');
+  assert.deepStrictEqual(plain(days.map((b) => [b.from, b.n, b.ok])).slice(0, 3), [['2026-11-30', 2, 2], ['2026-12-01', 1, 0], ['2026-12-02', 0, 0]]);
+  assert.strictEqual(days.length, 7);
+  const weeks = ctx.drillBuckets(drills, ctx.detailRange('month', '2026-11-10'), '2026-12-02');
+  assert.deepStrictEqual(plain(weeks.filter((b) => b.n).map((b) => [b.from, b.n, b.ok])), [['2026-11-16', 2, 1], ['2026-11-23', 2, 1], ['2026-11-30', 2, 2]]);
+
+  const st = ctx.drillStats(drills, '2026-12-01', '2026-12-31', qs);
+  assert.strictEqual(st.days, 2);
+  assert.strictEqual(st.count, 2);
+  assert.deepStrictEqual(plain(st.byType), { spell: { n: 2, ok: 1 } });
+  assert.deepStrictEqual(plain(st.hard.map((h) => [h.q.en, h.wrong, h.total])), [['bird', 1, 3]], 'この期間の×と、今までの×');
+  const nov = ctx.drillStats(drills, '2026-11-01', '2026-11-30', qs);
+  assert.deepStrictEqual(plain(nov.byType), { spell: { n: 5, ok: 3 }, listen: { n: 1, ok: 1 } });
+  assert.deepStrictEqual(plain(nov.hard.map((h) => [h.q.en, h.wrong])), [['bird', 2]], '○だけの問題は出さない');
+});
+
 test('単語を足す：入力チェック（日本語・英語は必須、英語は半角の英字）', () => {
   assert.strictEqual(ctx.checkDrillWord('', 'a'), '日本語を入れてください');
   assert.strictEqual(ctx.checkDrillWord('図書館', ' '), '英語を入れてください');

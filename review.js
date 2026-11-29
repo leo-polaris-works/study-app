@@ -205,12 +205,14 @@ function progressRates(progress) {
 }
 
 // --- 教科の空き：最後の記録から gapDays 日以上たった教科と日数（記録がない教科は Infinity）。直近 windowDays 日の記録が minRecords 未満なら見ない ---
-function subjectGaps(records, today) {
+// extraDates：記録のほかに、その教科をした日（例：英語ドリルをした日 { 英語: [...] }）
+function subjectGaps(records, today, extraDates) {
   const live = records.filter((r) => !r.deleted && r.date <= today);
   const out = {};
   if (recordsBetween(live, shiftDate(today, -(RR.windowDays - 1)), today).length < RR.minRecords) return out;
   SUBJECTS.forEach((s) => {
-    const last = live.filter((r) => r.subject === s).reduce((a, r) => (r.date > a ? r.date : a), '');
+    const dates = live.filter((r) => r.subject === s).map((r) => r.date).concat(((extraDates || {})[s] || []).filter((x) => x <= today));
+    const last = dates.reduce((a, x) => (x > a ? x : a), '');
     const days = last ? daysUntil(last, today) : Infinity;
     if (days >= RR.gapDays) out[s] = days;
   });

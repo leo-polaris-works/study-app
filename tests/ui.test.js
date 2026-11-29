@@ -705,7 +705,7 @@ test('わからなかったところ：書かなければ unclear は付かな�
   assert.ok(!('unclear' in after));
 });
 
-test('振り返り：最初は今週。上に「勉強した時間」（時間帯×曜日の表）、その下に観点（教科／量／課題）。週を戻れ、今週より先には進めない。赤の警告や「未達」は出ない', async () => {
+test('振り返り：最初は今週。上に「勉強した時間」（時間帯×曜日の表）、その下に観点（教科／量／課題／ドリル）。週を戻れ、今週より先には進めない。赤の警告や「未達」は出ない', async () => {
   const ui = makeUi(newServer());
   await enterToken(ui, { token: TOKEN_W, mode: 'write' });
   ui.ctx.seedSampleData();
@@ -723,7 +723,7 @@ test('振り返り：最初は今週。上に「勉強した時間」（時間�
   // 観点は月・テストまでと同じ。最初は教科
   assert.deepStrictEqual(
     findAll(body, (e) => e.classSet.has('seg')).map((e) => e.textContent),
-    ['教科', '量', '課題']
+    ['教科', '量', '課題', 'ドリル']
   );
   assert.strictEqual(count('subj-row'), 5);
   const subjectText = body.textContent;
@@ -864,7 +864,7 @@ test('学習計画の結果：計画の開始日が取り込み範囲より前�
   assert.ok(ui.$('plan-result-body').textContent.includes('この端末にある記録で表示しています'));
 });
 
-test('振り返り：タブは「今週／月／テストまで／ノート」。月・テストまでも観点（教科／量／課題）を切り替える。「テストまで」は計画があるときだけ。赤の警告や「未達」は出ない', async () => {
+test('振り返り：タブは「今週／月／テストまで／ノート」。月・テストまでも観点（教科／量／課題／ドリル）を切り替える。「テストまで」は計画があるときだけ。赤の警告や「未達」は出ない', async () => {
   const ui = makeUi(newServer());
   await enterToken(ui, { token: TOKEN_W, mode: 'write' });
   const body = ui.$('review-detail-body');
@@ -893,7 +893,7 @@ test('振り返り：タブは「今週／月／テストまで／ノート」�
   assert.ok(label().startsWith('今月 '), label());
   assert.ok(count('trend-col') >= 4 && count('trend-col') <= 6, '月は週ごとの棒');
   assert.strictEqual(count('trend-legend-item'), 5);
-  assert.deepStrictEqual(chips(body), ['教科', '量', '課題']);
+  assert.deepStrictEqual(chips(body), ['教科', '量', '課題', 'ドリル']);
   assert.strictEqual(count('subj-row'), 5);
   const subjectText = body.textContent;
   assert.ok(/^勉強した時間\d+日・/.test(subjectText) && /やったことの内訳/.test(subjectText) && /\d+回/.test(subjectText) && !/正答率/.test(subjectText), subjectText);
@@ -1106,6 +1106,54 @@ test('英語ドリル：途中でやめても、そこまでの答えは保存�
   mother.ctx.renderTop();
   assert.ok(mother.$('menu-drill').hidden);
 });
+
+test('英語ドリルの集計：TOP の今週カードに「英ド」の行（曜日のマス・問題数・時間・あき）。ドリルをした日は英語の「○日あき」にならない。振り返りの観点に「ドリル」のタブ（グラフ・正答率・間違えた問題のダイアログ）。サンプルデータを消すと、見本の問題で答えたドリルも消える', async () => {
+  const ui = makeUi(newServer(), { hostname: 'localhost', search: '?dev=1' });
+  // 英語以外の記録を3件（「○日あき」を見る条件）
+  ['国語', '数学', '理科'].forEach((subject, i) => {
+    const d = ui.ctx.run('formatDate(new Date())');
+    const r = sampleRecord({ id: d.replace(/-/g, '') + `-18000${i}-test`, date: d, subject });
+    ui.ctx.saveRecord(r);
+  });
+  ui.ctx.run('seedSampleBank()');
+  ui.ctx.renderTop();
+  const drillRow = () => findAll(ui.$('week-subjects'), (e) => (e.className || '').includes('drill-week-row'))[0];
+  assert.ok(/英ド0問しばらくあき/.test(drillRow().textContent), drillRow().textContent);
+  assert.ok(/英語0分しばらくあき/.test(ui.$('week-subjects').textContent), ui.$('week-subjects').textContent);
+
+  await ui.$('menu-drill').click();
+  const body = ui.$('drill-body');
+  const qs = ui.ctx.run('drill.questions.map((q) => q.en)');
+  for (let i = 0; i < 10; i++) {
+    if (i) await buttonByText(body, '次へ').click();
+    findAll(body, (e) => e.tagName === 'input')[0].value = i < 7 ? qs[i] : 'x';
+    await buttonByText(body, '答える').click();
+  }
+  await buttonByText(body, '結果を見る').click();
+  await buttonByText(body, 'TOPへ').click();
+  assert.ok(/^英ド10問・/.test(drillRow().textContent) && !/あき/.test(drillRow().textContent), drillRow().textContent);
+  assert.strictEqual(findAll(drillRow(), (e) => (e.className || '').includes('is-done')).length, 1, '今日のマスを塗る');
+  assert.ok(!/英語0分しばらくあき/.test(ui.$('week-subjects').textContent) && /英語0分/.test(ui.$('week-subjects').textContent), 'ドリルをした日は英語をした日として数える（時間には足さない）');
+
+  await ui.$('menu-review').click();
+  assert.ok(!/正答率 70%/.test(ui.$('review-summary-body').textContent), '「ドリル」のタブを選ぶまでは出さない');
+  await chipByText(ui.$('review-summary-body'), 'ドリル').click();
+  const week = ui.$('review-summary-body').textContent;
+  assert.ok(/英語ドリル　1日・10問・.*正答率 70%/.test(week) && /つづり70%（7\/10）/.test(week) && /7\/10/.test(week) && !/覚えた単語/.test(week), week);
+  await buttonByText(ui.$('review-summary-body'), '間違えた問題 3問を見る').click();
+  assert.ok(!ui.$('drill-miss-dialog').hidden);
+  assert.strictEqual((ui.$('drill-miss-body').textContent.match(/×1/g) || []).length, 3, '単語ごとに間違えた回数');
+  await ui.$('btn-drill-miss-close').click();
+  assert.ok(ui.$('drill-miss-dialog').hidden);
+  await chipByText(ui.$('review-tabs'), '月').click();
+  assert.ok(/英語ドリル　1日・10問/.test(ui.$('review-detail-body').textContent), '月でも「ドリル」のタブのまま');
+
+  ui.ctx.clearSampleData();
+  assert.strictEqual(ui.ctx.run('loadDrills().length'), 0);
+  assert.strictEqual(ui.ctx.run('pendingDrillIds().length'), 0);
+});
+
+
 
 // 読み上げの代わり（話した英語を残す）
 function fakeSpeech(ui) {

@@ -343,3 +343,89 @@ $('menu-drill-words').addEventListener('click', () => {
   renderDrillWords();
   showScreen('screen-drill-words');
 });
+
+// --- 振り返りの観点「ドリル」（今週・月・テストまで） ---
+// 何問やって何問○だったかのグラフ（今週は日ごと、月・テストまでは週ごと）、種類ごとの正答率、間違えた問題（ダイアログ）
+function renderDrillView(c, range) {
+  const drills = loadActiveDrills();
+  if (!drills.length) {
+    c.appendChild(el('div', 'field-note', '英語ドリルはまだやっていません'));
+    return;
+  }
+  const byId = {};
+  drillQuestions(loadBanks(), DRILL_TYPES.concat(['write'])).forEach((q) => (byId[q.id] = q));
+  const st = drillStats(drills, range.from, range.to, byId);
+  const ok = Object.values(st.byType).reduce((a, x) => a + x.ok, 0);
+  c.appendChild(
+    el('div', 'review-facts', st.count ? `英語ドリル　${st.days}日・${st.count}問・${st.minutes ? formatMinutes(st.minutes) : '1分未満'}　正答率 ${Math.round((ok / st.count) * 100)}%` : 'この期間は英語ドリルをやっていません')
+  );
+
+  const buckets = drillBuckets(drills, range, todayStr());
+  const max = Math.max(1, ...buckets.map((b) => b.n));
+  const chart = el('div', 'trend');
+  buckets.forEach((b) => {
+    const col = el('div', 'trend-col' + (b.current ? ' is-today' : '') + (b.future ? ' is-future' : ''));
+    col.appendChild(el('div', 'trend-value', b.n ? `${b.ok}/${b.n}` : ''));
+    const box = el('div', 'trend-box');
+    [
+      ['drill-trend-ok', b.ok],
+      ['drill-trend-ng', b.n - b.ok],
+    ].forEach(([cls, n]) => {
+      if (!n) return;
+      const seg = el('div', `trend-seg ${cls}`);
+      seg.style.height = `${(n / max) * 100}%`;
+      box.appendChild(seg);
+    });
+    col.appendChild(box);
+    col.appendChild(el('div', 'trend-label', shortDate(b.from)));
+    chart.appendChild(col);
+  });
+  c.appendChild(chart);
+  const legend = el('div', 'trend-legend');
+  [
+    ['drill-trend-ok', '○'],
+    ['drill-trend-ng', '×'],
+  ].forEach(([cls, label]) => {
+    const x = el('span', 'trend-legend-item');
+    x.appendChild(el('span', `trend-dot ${cls}`));
+    x.appendChild(el('span', null, label));
+    legend.appendChild(x);
+  });
+  c.appendChild(legend);
+
+  ['spell', 'listen'].forEach((t) => {
+    const x = st.byType[t];
+    if (!x) return;
+    const row = el('div', 'subj-row drill-stat-row');
+    row.appendChild(el('span', 'drill-stat-name', DRILL_TYPE_LABELS[t]));
+    row.appendChild(progressBar(x.ok / x.n));
+    row.appendChild(el('span', 'subj-row-value', `${Math.round((x.ok / x.n) * 100)}%（${x.ok}/${x.n}）`));
+    c.appendChild(row);
+  });
+  if (st.hard.length) {
+    const btn = el('button', 'btn drill-miss-btn', `間違えた問題 ${st.hard.length}問を見る`);
+    btn.type = 'button';
+    btn.addEventListener('click', () => openDrillMissDialog(st.hard));
+    c.appendChild(btn);
+  }
+  c.appendChild(el('div', 'field-note', 'グラフの数字は ○の数/問題数。正答率は、この期間に答えた問題のうち○の割合'));
+}
+
+// 間違えた問題：この期間に間違えた回数の多い順。今までの回数が多ければ添える
+function openDrillMissDialog(hard) {
+  const body = $('drill-miss-body');
+  body.innerHTML = '';
+  hard.forEach((h) => {
+    const row = el('div', 'drill-hard');
+    row.appendChild(el('span', null, `${h.q.type === 'listen' ? '（聞く）' : ''}${h.q.ja}　${h.q.en}`));
+    row.appendChild(el('span', 'drill-hard-n', `×${h.wrong}${h.total > h.wrong ? `（今まで×${h.total}）` : ''}${h.mastered ? '（覚えた）' : ''}`));
+    body.appendChild(row);
+  });
+  body.appendChild(el('div', 'field-note', '×は、この期間に間違えた回数'));
+  $('drill-miss-dialog').hidden = false;
+}
+
+$('btn-drill-miss-close').addEventListener('click', () => ($('drill-miss-dialog').hidden = true));
+$('drill-miss-dialog').addEventListener('click', (e) => {
+  if (e.target === $('drill-miss-dialog')) $('drill-miss-dialog').hidden = true;
+});
