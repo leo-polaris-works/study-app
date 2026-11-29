@@ -41,6 +41,7 @@
   <div class="menu" id="admin-menu" hidden>
     <button class="btn btn-menu" id="menu-plan">学習計画</button>
     <button class="btn btn-menu" id="menu-settings">学習記録設定</button>
+    <button class="btn btn-menu" id="menu-drill-words">英語ドリルの単語</button>
   </div>
 
   <div class="dev-tools" id="dev-tools" hidden>
@@ -133,8 +134,17 @@
   <div class="drill-top">
     <button class="btn btn-back" id="btn-drill-quit" type="button">← やめる</button>
     <span class="drill-progress" id="drill-progress"></span>
+    <button class="btn btn-small" id="btn-drill-settings" type="button">設定</button>
   </div>
   <div id="drill-body"></div>
+</section>
+
+<!-- 英語ドリルの単語（管理用） -->
+<section id="screen-drill-words" class="screen" hidden>
+  <button class="btn btn-back" data-goto="screen-top">← TOPへ</button>
+  <h2>英語ドリルの単語</h2>
+  <p class="field-note">テスト範囲の単語などを足すと、新しい問題として先に出ます（つづりとリスニングの両方）</p>
+  <div id="drill-words-body"></div>
 </section>
 
 <!-- 登録結果 -->

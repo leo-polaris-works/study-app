@@ -88,6 +88,68 @@ test('設定：1回の問題数は既定10。5・10・15・20から選べ、そ�
   assert.strictEqual(ctx.loadDrillSettings().count, 10);
 });
 
+test('リスニング：つづりの単語を読み上げて出す（ID の後ろに :listen、段階は別）。種類を選べる', () => {
+  const banks = [{ id: 'bank-base', items: [q('w1', 'one'), q('w2', 'two'), { id: 's1', type: 'listen', ja: 'これはペンです', en: 'This is a pen.' }] }];
+  assert.deepStrictEqual(plain(ctx.drillQuestions(banks, ['spell']).map((x) => x.id)), ['w1', 'w2']);
+  assert.deepStrictEqual(plain(ctx.drillQuestions(banks, ['listen']).map((x) => x.id)), ['w1:listen', 'w2:listen', 's1']);
+  const both = ctx.drillQuestions(banks, ['spell', 'listen']);
+  assert.strictEqual(both.find((x) => x.id === 'w1:listen').baseId, 'w1');
+  assert.strictEqual(both.find((x) => x.id === 'w1:listen').en, 'one');
+});
+
+test('出す問題（両方）：新しい問題は種類を交互に出し、同じ単語を1回のうちに2回出さない', () => {
+  const banks = [{ id: 'bank-base', items: ['a', 'b', 'c', 'd'].map((x) => q(x, x)) }];
+  const qs = ctx.drillQuestions(banks, ['spell', 'listen']);
+  const picked = plain(ctx.pickDrillQuestions(qs, {}, '2026-12-05', 4).map((x) => x.id));
+  assert.deepStrictEqual(picked, ['a', 'b:listen', 'c', 'd:listen']);
+  // 出し直しのリスニングがあれば先に出し、同じ単語のつづりは出さない
+  const state = { 'a:listen': { due: '2026-12-04', mastered: false } };
+  assert.deepStrictEqual(plain(ctx.pickDrillQuestions(qs, state, '2026-12-05', 3).map((x) => x.id)), ['a:listen', 'b', 'c:listen']);
+});
+
+test('設定：出す種類の既定は両方、速さの既定はゆっくり、声は自動。知らない値は既定に戻す', () => {
+  const dev = makeDevice(new FakeGitHub(), 'iPad').ctx;
+  assert.deepStrictEqual(plain(dev.loadDrillSettings()), { count: 10, types: ['spell', 'listen'], rate: 'slow', voice: '' });
+  dev.saveDrillSettings({ types: ['listen'], rate: 'normal' });
+  assert.deepStrictEqual(plain(dev.loadDrillSettings().types), ['listen']);
+  assert.strictEqual(dev.loadDrillSettings().rate, 'normal');
+  dev.saveDrillSettings({ types: ['xx'], rate: 'fast', voice: 1 });
+  assert.deepStrictEqual(plain(dev.loadDrillSettings()), { count: 10, types: ['spell', 'listen'], rate: 'slow', voice: '' });
+});
+
+test('声：遊びの声を外し、聞き取りやすい声を先に並べる。選んだ声があればそれを使う', () => {
+  const v = (name, lang) => ({ name, lang, voiceURI: name });
+  const voices = [v('Albert', 'en-US'), v('Bad News', 'en-US'), v('Kyoko', 'ja-JP'), v('Daniel', 'en-GB'), v('Fred', 'en-US'), v('Samantha', 'en-US'), v('Some Voice', 'en-US')];
+  assert.deepStrictEqual(plain(ctx.englishVoices(voices).map((x) => x.name)), ['Samantha', 'Daniel', 'Some Voice']);
+  assert.strictEqual(ctx.pickVoice(voices, '').name, 'Samantha', '選んでいなければ、いちばん聞き取りやすい声');
+  assert.strictEqual(ctx.pickVoice(voices, 'Daniel').name, 'Daniel');
+  assert.strictEqual(ctx.pickVoice(voices, 'Albert').name, 'Samantha', '遊びの声は選べない');
+  assert.strictEqual(ctx.pickVoice([v('Kyoko', 'ja-JP')], ''), null);
+});
+
+test('単語を足す：入力チェック（日本語・英語は必須、英語は半角の英字）', () => {
+  assert.strictEqual(ctx.checkDrillWord('', 'a'), '日本語を入れてください');
+  assert.strictEqual(ctx.checkDrillWord('図書館', ' '), '英語を入れてください');
+  assert.strictEqual(ctx.checkDrillWord('図書館', 'ライブラリ'), '英語は半角の英字で入れてください');
+  assert.strictEqual(ctx.checkDrillWord('郵便局', "post office"), null);
+  assert.strictEqual(ctx.checkDrillWord('〜しない', "don't"), null);
+});
+
+test('単語を足す：自分で足した問題は drill-bank/bank-user.json に送られ、別の端末に届く', async () => {
+  const server = newWorld();
+  const a = await connected(server, 'Android');
+  const bank = a.ctx.userBank();
+  bank.items.push({ id: 'u-1', type: 'spell', ja: '図書館', en: 'library', source: 'user' });
+  a.ctx.saveBank(bank);
+  await a.ctx.syncNow({ force: true });
+  assert.ok(server.files.has('drill-bank/bank-user.json'));
+  assert.strictEqual(a.ctx.getSyncSummary().pending, 0);
+  const b = await connected(server, 'iPad');
+  await b.ctx.syncNow({ force: true });
+  assert.strictEqual(b.ctx.findBank('bank-user').items[0].en, 'library');
+  assert.deepStrictEqual(plain(b.ctx.drillQuestions(b.ctx.loadBanks(), ['spell']).map((x) => x.id)), ['u-1']);
+});
+
 test('同期：保存先の drill-bank/ の問題と drills/ の回答を取り込み、回答は drills/YYYY-MM/ に送る。records/ などは書き換えない', async () => {
   const server = newWorld();
   const a = await connected(server, 'Android');

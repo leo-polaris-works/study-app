@@ -1,9 +1,12 @@
-// 英語ドリルの計算：採点・出し直しの段階・出す問題の選び方。画面から独立した計算だけを置く。
+// 英語ドリルの計算：採点・出し直しの段階・出す問題の選び方・設定。画面から独立した計算だけを置く。
 
 const DRILL_INTERVALS = [3, 7, 14]; // ○が続いたときの次に出す日（日後）。この先は「覚えた」
 const DRILL_COUNTS = [5, 10, 15, 20];
 const DRILL_DEFAULT_COUNT = 10;
+const DRILL_TYPES = ['spell', 'listen'];
+const DRILL_RATES = { slower: 0.6, slow: 0.7, normal: 0.95 }; // 読み上げの速さ
 const DRILL_SETTINGS_KEY = 'study_drill_settings_v1';
+const LISTEN_SUFFIX = ':listen'; // つづりの単語から作るリスニングの問題の ID（段階を別に数える）
 
 // 答えの比べ方：大文字・小文字、前後と重なった空白、文末の . ? ! は区別しない
 function normalizeAnswer(s) {
@@ -22,19 +25,28 @@ function isDrillCorrect(question, answer) {
   return [question.en].concat(question.alt || []).some((x) => normalizeAnswer(x) === a);
 }
 
-// 問題（自分で足した問題 → 基本の問題の順）。消したものは除く
-function drillQuestions(banks, type) {
+// 問題（自分で足した問題 → 基本の問題の順）。消したものは除く。
+// リスニングは、つづりの単語を読み上げて出す（ID の後ろに :listen）。リスニング用の問題（type: listen）があればそれも出す
+function drillQuestions(banks, types) {
+  const want = Array.isArray(types) ? types : [types];
   const order = (b) => (b.id === BANK_PREFIX + 'user' ? 0 : 1);
   const out = [];
   const seen = new Set();
+  const add = (q) => {
+    if (seen.has(q.id)) return;
+    seen.add(q.id);
+    out.push(q);
+  };
   banks
     .slice()
     .sort((a, b) => order(a) - order(b))
     .forEach((b) =>
       (b.items || []).forEach((q) => {
-        if (q.deleted || (type && q.type !== type) || seen.has(q.id)) return;
-        seen.add(q.id);
-        out.push(q);
+        if (q.deleted) return;
+        if (q.type === 'spell') {
+          if (want.includes('spell')) add(q);
+          if (want.includes('listen')) add(Object.assign({}, q, { id: q.id + LISTEN_SUFFIX, type: 'listen', baseId: q.id }));
+        } else if (want.includes(q.type)) add(q);
       })
     );
   return out;
@@ -68,17 +80,41 @@ function drillState(drills) {
   return state;
 }
 
-// 今日出す問題：出す日になった問題（古い順）を先に、残りを新しい問題で埋める
+// 今日出す問題：出す日になった問題（古い順）を先に、残りを新しい問題で埋める。
+// 新しい問題は、種類ごとに交互に出す。同じ単語を1回のうちに2回（つづりとリスニング）は出さない
 function pickDrillQuestions(questions, state, today, count) {
-  const due = questions
+  const baseOf = (q) => q.baseId || q.id;
+  const used = new Set();
+  const out = [];
+  const take = (q) => {
+    if (out.length >= count || used.has(baseOf(q))) return false;
+    used.add(baseOf(q));
+    out.push(q);
+    return true;
+  };
+  questions
     .filter((q) => state[q.id] && !state[q.id].mastered && state[q.id].due && state[q.id].due <= today)
-    .sort((a, b) => (state[a.id].due < state[b.id].due ? -1 : state[a.id].due > state[b.id].due ? 1 : 0));
+    .sort((a, b) => (state[a.id].due < state[b.id].due ? -1 : state[a.id].due > state[b.id].due ? 1 : 0))
+    .forEach(take);
   const fresh = questions
     .filter((q) => !state[q.id])
     .map((q, i) => ({ q, i }))
-    .sort((a, b) => (a.q.source === 'user' ? 0 : 1) - (b.q.source === 'user' ? 0 : 1) || (a.q.level || 9) - (b.q.level || 9) || a.i - b.i)
+    .sort((a, b) => (a.q.source === 'user' ? 0 : 1) - (b.q.source === 'user' ? 0 : 1) || (a.q.level || 0) - (b.q.level || 0) || a.i - b.i)
     .map((x) => x.q);
-  return due.concat(fresh).slice(0, count);
+  const lanes = [...new Set(fresh.map((q) => q.type))].map((t) => fresh.filter((q) => q.type === t));
+  const pos = lanes.map(() => 0);
+  let moved = true;
+  while (out.length < count && moved) {
+    moved = false;
+    lanes.forEach((lane, k) => {
+      while (pos[k] < lane.length && out.length < count) {
+        const q = lane[pos[k]++];
+        moved = true;
+        if (take(q)) break;
+      }
+    });
+  }
+  return out;
 }
 
 function dueDrillCount(questions, state, today) {
@@ -89,10 +125,33 @@ function masteredDrillCount(state) {
   return Object.values(state).filter((s) => s.mastered).length;
 }
 
-// 端末ごとの設定（1回の問題数）
+// 端末ごとの設定：1回の問題数・出す種類・読み上げの速さ
 function loadDrillSettings() {
   const s = readJson(DRILL_SETTINGS_KEY, {});
-  return { count: DRILL_COUNTS.includes(s.count) ? s.count : DRILL_DEFAULT_COUNT };
+  const types = Array.isArray(s.types) ? s.types.filter((t) => DRILL_TYPES.includes(t)) : [];
+  return {
+    count: DRILL_COUNTS.includes(s.count) ? s.count : DRILL_DEFAULT_COUNT,
+    types: types.length ? types : DRILL_TYPES.slice(),
+    rate: DRILL_RATES[s.rate] ? s.rate : 'slow',
+    voice: typeof s.voice === 'string' ? s.voice : '', // 声（端末の声の voiceURI）。空なら自動で選ぶ
+  };
+}
+
+// 読み上げの声：遊びの声（わざと変な抑揚の声）を外し、聞き取りやすい声を先に並べる
+const NOVELTY_VOICES = /albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|junior|ralph|fred|kathy|grandma|grandpa|rocko|shelley|flo\b|eddy|reed|sandy/i;
+const PREFERRED_VOICES = [/google us english/i, /samantha/i, /^alex/i, /microsoft (aria|jenny|guy)/i, /google uk english female/i, /daniel/i, /karen/i, /moira/i, /tessa/i];
+
+function englishVoices(voices) {
+  const rank = (v) => {
+    const i = PREFERRED_VOICES.findIndex((re) => re.test(v.name || ''));
+    return (i < 0 ? 50 : i) + (/^en[-_]US/i.test(v.lang) ? 0 : 0.5);
+  };
+  return (voices || []).filter((v) => /^en[-_](US|GB|AU|CA|IE|NZ)/i.test(v.lang || '') && !NOVELTY_VOICES.test(v.name || '')).sort((a, b) => rank(a) - rank(b));
+}
+
+function pickVoice(voices, voiceURI) {
+  const list = englishVoices(voices);
+  return list.find((v) => v.voiceURI === voiceURI) || list[0] || null;
 }
 
 function saveDrillSettings(patch) {
@@ -104,4 +163,13 @@ function newDrillSession(now) {
   const id = DRILL_PREFIX + makeRecordId(now);
   const iso = localIso(now);
   return { schemaVersion: SCHEMA_VERSION, id, date: formatDate(now), startedAt: iso, finishedAt: iso, count: 0, items: [], device: getDevice(), createdAt: iso, updatedAt: iso, deleted: false };
+}
+
+// 自分で足す単語の入力チェック。戻り値はエラーの文（問題なければ null）
+function checkDrillWord(ja, en) {
+  if (!String(ja || '').trim()) return '日本語を入れてください';
+  const e = String(en || '').trim();
+  if (!e) return '英語を入れてください';
+  if (!/^[A-Za-z][A-Za-z' .,-]*$/.test(e)) return '英語は半角の英字で入れてください';
+  return null;
 }
