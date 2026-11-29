@@ -582,6 +582,22 @@ function putBank(bank) {
   writeBanks(list);
 }
 
+// 問題のファイルを端末で直して送る（自分で足した問題）
+function saveBank(bank) {
+  bank.updatedAt = localIso();
+  putBank(bank);
+  if (!getMeta(bank.id).path) setMeta(bank.id, { path: defaultBankPath(bank) });
+  const ids = pendingBankIds();
+  if (!ids.includes(bank.id)) ids.push(bank.id);
+  localStorage.setItem(BANK_OUTBOX_KEY, JSON.stringify(ids));
+}
+
+const USER_BANK_ID = BANK_PREFIX + 'user';
+
+function userBank() {
+  return findBank(USER_BANK_ID) || { schemaVersion: SCHEMA_VERSION, id: USER_BANK_ID, items: [], updatedAt: localIso() };
+}
+
 function applyRemoteBank(bank, path, sha) {
   putBank(bank);
   setMeta(bank.id, { path, sha });

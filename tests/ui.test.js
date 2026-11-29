@@ -1042,7 +1042,7 @@ test('英語ドリル：問題があるときだけ TOP にボタン。1問1ペ�
   ui.ctx.seedSampleData();
   ui.ctx.renderTop();
   const btn = ui.$('menu-drill');
-  assert.ok(!btn.hidden && /英語ドリル/.test(btn.textContent) && /新しい単語から/.test(btn.textContent), btn.textContent);
+  assert.strictEqual(btn.textContent, '英語ドリル', '出し直しがなければ、ボタンの名前だけ');
   await btn.click();
   assert.deepStrictEqual(ui.visibleScreens(), ['screen-drill']);
   const body = ui.$('drill-body');
@@ -1105,6 +1105,122 @@ test('英語ドリル：途中でやめても、そこまでの答えは保存�
   mother.ctx.seedSampleData();
   mother.ctx.renderTop();
   assert.ok(mother.$('menu-drill').hidden);
+});
+
+// 読み上げの代わり（話した英語を残す）
+function fakeSpeech(ui) {
+  ui.ctx.spoken = [];
+  ui.ctx.run("speechSynthesis = { speak: (u) => { spoken.push(u.text + '@' + u.rate); lastVoice = u.voice ? u.voice.name : null; }, cancel: () => {}, getVoices: () => ['Albert', 'Samantha', 'Daniel'].map((n, i) => ({ name: n, lang: i === 2 ? 'en-GB' : 'en-US', voiceURI: n })) }; SpeechSynthesisUtterance = function (t) { this.text = t; }; lastVoice = null;");
+  return ui.ctx.spoken;
+}
+
+test('英語ドリル（リスニング）：両方のときは、つづりとリスニングを交互に出す。問題を出すと1回読み上げ、聞き直せる。答えると英語と日本語を出す', async () => {
+  const ui = makeUi(newServer(), { hostname: 'localhost', search: '?dev=1' });
+  const spoken = fakeSpeech(ui);
+  ui.ctx.seedSampleData();
+  ui.ctx.renderTop();
+  await ui.$('menu-drill').click();
+  const body = ui.$('drill-body');
+  const types = ui.ctx.run('drill.questions.map((q) => q.type)');
+  assert.deepStrictEqual([...types].slice(0, 4), ['spell', 'listen', 'spell', 'listen']);
+  assert.strictEqual(spoken.length, 0, 'つづりの問題では読み上げない');
+  const input = () => findAll(body, (e) => e.tagName === 'input')[0];
+  input().value = ui.ctx.run('drill.questions[0].en');
+  await buttonByText(body, '答える').click();
+  await buttonByText(body, '次へ').click();
+  const en = ui.ctx.run('drill.questions[1].en');
+  const ja = ui.ctx.run('drill.questions[1].ja');
+  assert.ok(/リスニング/.test(body.textContent) && /聞こえた英語を書こう/.test(body.textContent) && !body.textContent.includes(ja), '答える前は日本語を見せない');
+  assert.deepStrictEqual([...spoken], [en + '@0.7'], '問題を出すと1回読み上げる（ゆっくり）');
+  assert.strictEqual(ui.ctx.lastVoice, 'Samantha', '遊びの声（Albert）は使わない');
+  await buttonByText(body, '🔊 もう一度聞く').click();
+  assert.strictEqual(spoken.length, 2);
+  input().value = en;
+  await buttonByText(body, '答える').click();
+  assert.ok(/○ 正解/.test(body.textContent) && body.textContent.includes(en) && body.textContent.includes(ja));
+  assert.strictEqual(spoken.length, 2, '答えたあとは読み上げない');
+  await ui.$('btn-drill-quit').click();
+  const saved = ui.ctx.loadActiveDrills()[0];
+  assert.strictEqual(JSON.stringify(saved.items.map((x) => x.type)), '["spell","listen"]');
+  assert.ok(saved.items[1].qid.endsWith(':listen'));
+});
+
+test('英語ドリルの設定：問題数・出す問題・読み上げの速さを選べ、次のドリルから変わる。読み上げができない端末では、つづりだけ', async () => {
+  const ui = makeUi(newServer(), { hostname: 'localhost', search: '?dev=1' });
+  const spoken = fakeSpeech(ui);
+  ui.ctx.seedSampleData();
+  ui.ctx.renderTop();
+  await ui.$('menu-drill').click();
+  await ui.$('btn-drill-settings').click();
+  const body = ui.$('drill-body');
+  assert.strictEqual(ui.$('drill-progress').textContent, '設定');
+  await chipByText(body, '5問').click();
+  await chipByText(body, 'リスニング').click();
+  await chipByText(body, 'ふつう').click();
+  assert.strictEqual(spoken[spoken.length - 1], 'library@0.95', '速さを押すと、その速さで読む');
+  assert.ok(!chipByText(body, 'Albert') && chipByText(body, 'Samantha') && chipByText(body, 'Daniel'), '遊びの声は出さない');
+  await chipByText(body, 'Daniel').click();
+  assert.strictEqual(ui.ctx.lastVoice, 'Daniel', '声を押すと、その声で読む');
+  await buttonByText(body, '🔊 聞いてみる').click();
+  assert.ok(spoken[spoken.length - 1].endsWith('@0.95') && ui.ctx.lastVoice === 'Daniel');
+  await buttonByText(body, 'もどる').click();
+  assert.strictEqual(ui.$('drill-progress').textContent, '1 / 10', 'いまのドリルはそのまま');
+  ui.ctx.goTo('screen-top');
+  await ui.$('menu-drill').click();
+  assert.strictEqual(ui.ctx.run('drill.questions.length'), 5);
+  assert.ok(ui.ctx.run("drill.questions.every((q) => q.type === 'listen')"));
+
+  // 読み上げができない端末
+  const pc = makeUi(newServer(), { hostname: 'localhost', search: '?dev=1' });
+  pc.ctx.seedSampleData();
+  pc.ctx.saveDrillSettings({ types: ['listen'] });
+  pc.ctx.renderTop();
+  await pc.$('menu-drill').click();
+  assert.ok(pc.ctx.run("drill.questions.every((q) => q.type === 'spell')"), 'つづりだけ出す');
+  await pc.$('btn-drill-settings').click();
+  assert.ok(/この端末では読み上げが使えない/.test(pc.$('drill-body').textContent));
+  assert.ok(chipByText(pc.$('drill-body'), 'リスニング').disabled);
+});
+
+test('英語ドリルの単語（管理用）：管理機能の端末だけに出る。足した単語は新しい問題として先に出て、保存先に送られる。消すは印だけ', async () => {
+  const server = newServer();
+  const ui = makeUi(server);
+  await enterToken(ui, { token: TOKEN_W, mode: 'write' });
+  assert.ok(ui.$('menu-drill-words').hidden, '管理機能がなければ出さない');
+  ui.ctx.saveFeature('admin', true);
+  ui.ctx.renderTop();
+  assert.ok(!ui.$('menu-drill-words').hidden);
+  await ui.$('menu-drill-words').click();
+  assert.deepStrictEqual(ui.visibleScreens(), ['screen-drill-words']);
+  const body = () => ui.$('drill-words-body');
+  const inputs = () => findAll(body(), (e) => e.tagName === 'input');
+  inputs()[0].value = '図書館';
+  inputs()[1].value = 'ライブラリ';
+  await buttonByText(body(), '足す').click();
+  assert.ok(/半角の英字/.test(body().textContent));
+  inputs()[0].value = '図書館';
+  inputs()[1].value = ' library ';
+  inputs()[2].value = '名詞';
+  await buttonByText(body(), '足す').click();
+  await ui.settle();
+  assert.ok(/足した単語（1）/.test(body().textContent) && /図書館library/.test(body().textContent), body().textContent);
+  const sent = JSON.parse(server.files.get('drill-bank/bank-user.json').text);
+  assert.deepStrictEqual(sent.items.map((x) => [x.ja, x.en, x.hint]), [['図書館', 'library', '名詞']]);
+
+  // 足した単語が、TOP のドリルで先に出る
+  ui.ctx.goTo('screen-top');
+  assert.ok(!ui.$('menu-drill').hidden);
+  await ui.$('menu-drill').click();
+  assert.strictEqual(ui.ctx.run('drill.questions[0].en'), 'library');
+  ui.ctx.goTo('screen-top');
+
+  await ui.$('menu-drill-words').click();
+  await buttonByText(body(), '消す').click();
+  await ui.settle();
+  assert.ok(/足した単語（0）/.test(body().textContent));
+  assert.strictEqual(JSON.parse(server.files.get('drill-bank/bank-user.json').text).items[0].deleted, true, '消すは印だけ');
+  ui.ctx.goTo('screen-top');
+  assert.ok(ui.$('menu-drill').hidden, '問題がなくなればドリルのボタンは出さない');
 });
 
 // 計画を端末で作る（開始日は today から startOffset 日、テストは 21 日後）

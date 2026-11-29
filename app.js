@@ -67,6 +67,7 @@ function renderTop() {
   const features = loadFeatures();
   $('menu-plan').hidden = !features.admin;
   $('menu-settings').hidden = !features.admin;
+  $('menu-drill-words').hidden = !features.admin;
   const anyAdmin = !$('menu-plan').hidden || !$('menu-settings').hidden;
   $('admin-heading').hidden = !anyAdmin;
   $('admin-menu').hidden = !anyAdmin;
