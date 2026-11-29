@@ -207,8 +207,9 @@ function applyRemoteRecord(record, path, sha) {
 
 // 送信済みの記録・計画の控えを消す（鍵を消すとき）。送信待ちは残す
 function clearSyncedRecords() {
-  const pending = pendingIds().concat(pendingPlanIds(), pendingReviewIds());
+  const pending = pendingIds().concat(pendingPlanIds(), pendingReviewIds(), pendingDrillIds(), pendingBankIds());
   writeRecords(loadRecords().filter((r) => pending.includes(r.id)));
+  writeDrills(loadDrills().filter((r) => pending.includes(r.id)));
   writePlans(loadPlans().filter((p) => pending.includes(p.id)));
   writeReviews(loadReviews().filter((r) => pending.includes(r.id)));
   const meta = readJson(META_KEY, {});
@@ -475,6 +476,128 @@ function formatMinutes(min) {
   return m ? `${h}時間${m}分` : `${h}時間`;
 }
 
+
+// --- 英語ドリル：回答（1回＝1ファイル。足すだけで書き換えない）と問題（数個のファイルにまとめる）。送信は sync.js ---
+const DRILLS_KEY = 'study_drills_v1';
+const DRILL_OUTBOX_KEY = 'study_drill_outbox_v1';
+const DRILL_PREFIX = 'drill-';
+const BANKS_KEY = 'study_drill_banks_v1';
+const BANK_OUTBOX_KEY = 'study_drill_bank_outbox_v1';
+const BANK_PREFIX = 'bank-';
+const SAMPLE_BANK_ID = BANK_PREFIX + 'sample'; // テスト用の問題（送らない）
+
+function loadDrills() {
+  const list = readJson(DRILLS_KEY, []);
+  return Array.isArray(list) ? list : [];
+}
+
+function writeDrills(list) {
+  localStorage.setItem(DRILLS_KEY, JSON.stringify(list));
+}
+
+function loadActiveDrills() {
+  return loadDrills().filter((x) => !x.deleted);
+}
+
+function findDrill(id) {
+  return loadDrills().find((x) => x.id === id) || null;
+}
+
+function defaultDrillPath(drill) {
+  return `drills/${drill.date.slice(0, 7)}/${drill.id}.json`;
+}
+
+function pendingDrillIds() {
+  const list = readJson(DRILL_OUTBOX_KEY, []);
+  return Array.isArray(list) ? list : [];
+}
+
+function clearPendingDrill(id) {
+  localStorage.setItem(DRILL_OUTBOX_KEY, JSON.stringify(pendingDrillIds().filter((x) => x !== id)));
+}
+
+function putDrill(drill) {
+  const list = loadDrills();
+  const i = list.findIndex((x) => x.id === drill.id);
+  if (i >= 0) list[i] = drill;
+  else list.push(drill);
+  writeDrills(list);
+}
+
+function saveDrill(drill) {
+  putDrill(drill);
+  if (!getMeta(drill.id).path) setMeta(drill.id, { path: defaultDrillPath(drill) });
+  const ids = pendingDrillIds();
+  if (!ids.includes(drill.id)) ids.push(drill.id);
+  localStorage.setItem(DRILL_OUTBOX_KEY, JSON.stringify(ids));
+}
+
+function applyRemoteDrill(drill, path, sha) {
+  putDrill(drill);
+  setMeta(drill.id, { path, sha });
+}
+
+function isValidDrill(x) {
+  const isStr = (v) => typeof v === 'string';
+  const isItem = (it) =>
+    it && isStr(it.qid) && ['spell', 'listen', 'write'].includes(it.type) && isStr(it.answer) && (typeof it.correct === 'boolean' || ['ok', 'partial', 'ng'].includes(it.grade));
+  if (!x || typeof x !== 'object' || typeof x.schemaVersion !== 'number') return false;
+  if (!isStr(x.id) || !x.id.startsWith(DRILL_PREFIX) || !/^\d{4}-\d{2}-\d{2}$/.test(x.date)) return false;
+  if (!Array.isArray(x.items) || !x.items.every(isItem)) return false;
+  if (!isStr(x.startedAt) || !isStr(x.finishedAt) || !isStr(x.createdAt) || !isStr(x.updatedAt) || typeof x.deleted !== 'boolean') return false;
+  return true;
+}
+
+function loadBanks() {
+  const list = readJson(BANKS_KEY, []);
+  return Array.isArray(list) ? list : [];
+}
+
+function writeBanks(list) {
+  localStorage.setItem(BANKS_KEY, JSON.stringify(list));
+}
+
+function findBank(id) {
+  return loadBanks().find((x) => x.id === id) || null;
+}
+
+function defaultBankPath(bank) {
+  return `drill-bank/${bank.id}.json`;
+}
+
+function pendingBankIds() {
+  const list = readJson(BANK_OUTBOX_KEY, []);
+  return Array.isArray(list) ? list : [];
+}
+
+function clearPendingBank(id) {
+  localStorage.setItem(BANK_OUTBOX_KEY, JSON.stringify(pendingBankIds().filter((x) => x !== id)));
+}
+
+function putBank(bank) {
+  const list = loadBanks();
+  const i = list.findIndex((x) => x.id === bank.id);
+  if (i >= 0) list[i] = bank;
+  else list.push(bank);
+  writeBanks(list);
+}
+
+function applyRemoteBank(bank, path, sha) {
+  putBank(bank);
+  setMeta(bank.id, { path, sha });
+}
+
+function isValidDrillQuestion(q) {
+  const isStr = (v) => typeof v === 'string';
+  return !!(q && isStr(q.id) && ['spell', 'listen', 'write'].includes(q.type) && isStr(q.ja) && isStr(q.en) && q.en.trim() && (q.alt === undefined || (Array.isArray(q.alt) && q.alt.every(isStr))));
+}
+
+function isValidBank(b) {
+  if (!b || typeof b !== 'object' || typeof b.schemaVersion !== 'number') return false;
+  if (typeof b.id !== 'string' || !b.id.startsWith(BANK_PREFIX) || typeof b.updatedAt !== 'string') return false;
+  return Array.isArray(b.items) && b.items.every(isValidDrillQuestion);
+}
+
 // テスト・実機確認用のサンプルデータ（本番運用では使わない）。2週間分の記録と、端末内だけの計画（送らない）
 const SAMPLE_PLAN_ID = PLAN_PREFIX + SAMPLE_PREFIX + '0';
 
@@ -546,9 +669,29 @@ function seedSampleData() {
     updatedAt: now,
     deleted: false,
   });
+  seedSampleBank();
 }
 
 function clearSampleData() {
   writeRecords(loadRecords().filter((r) => !isSampleId(r.id)));
   writePlans(loadPlans().filter((p) => p.id !== SAMPLE_PLAN_ID));
+  writeBanks(loadBanks().filter((b) => b.id !== SAMPLE_BANK_ID));
+}
+
+// 英語ドリルの見本の問題（端末内だけ。送らない）
+const SAMPLE_DRILL_WORDS = [
+  ['図書館', 'library', '名詞'], ['朝食', 'breakfast', '名詞'], ['天気', 'weather', '名詞'], ['水曜日', 'Wednesday', '名詞'],
+  ['2月', 'February', '名詞'], ['美しい', 'beautiful', '形容詞'], ['難しい', 'difficult', '形容詞'], ['人気のある', 'popular', '形容詞'],
+  ['理解する', 'understand', '動詞'], ['忘れる', 'forget', '動詞'], ['驚いた', 'surprised', '形容詞'], ['いつも', 'always', '副詞'],
+  ['一緒に', 'together', '副詞'], ['質問', 'question', '名詞'], ['経験', 'experience', '名詞'], ['大切な', 'important', '形容詞'],
+  ['色', 'color', '名詞', ['colour']], ['教室', 'classroom', '名詞'], ['友達', 'friend', '名詞'], ['速く', 'fast', '副詞'],
+];
+
+function seedSampleBank() {
+  putBank({
+    schemaVersion: SCHEMA_VERSION,
+    id: SAMPLE_BANK_ID,
+    items: SAMPLE_DRILL_WORDS.map((w, i) => Object.assign({ id: `sample-w${i}`, type: 'spell', ja: w[0], en: w[1], hint: w[2], level: 1, source: 'base' }, w[3] ? { alt: w[3] } : {})),
+    updatedAt: localIso(),
+  });
 }

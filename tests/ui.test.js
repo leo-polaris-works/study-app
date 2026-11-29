@@ -162,7 +162,7 @@ function makeUi(server, extra) {
   };
   context.window.document = context.document;
   const ctx = vm.createContext(context);
-  ['config.js', 'master.js', 'data.js', 'plan.js', 'review.js', 'github.js', 'sync.js', 'messages.js', 'images.js', 'app.js', 'plan-ui.js', 'review-ui.js', 'review-detail-ui.js'].forEach((f) => {
+  ['config.js', 'master.js', 'data.js', 'plan.js', 'review.js', 'drill.js', 'github.js', 'sync.js', 'messages.js', 'images.js', 'app.js', 'plan-ui.js', 'review-ui.js', 'drill-ui.js', 'review-detail-ui.js'].forEach((f) => {
     vm.runInContext(fs.readFileSync(path.join(APP_DIR, f), 'utf8'), ctx, { filename: f });
   });
   ctx.run = (code) => vm.runInContext(code, ctx);
@@ -1034,6 +1034,77 @@ test('前の版の記録を直しても、学習内容・正答率は残る（�
   await ui.settle();
   assert.strictEqual(j(ui.ctx.findRecord(old.id).fields), '[]');
   assert.strictEqual(j(ui.ctx.findRecord(old.id).accuracy), j(old.accuracy));
+});
+
+test('英語ドリル：問題があるときだけ TOP にボタン。1問1ページで答え、○×と答えを出し、10問で結果。回答は保存され、×は翌日の出し直しになる', async () => {
+  const ui = makeUi(newServer(), { hostname: 'localhost', search: '?dev=1' });
+  assert.ok(ui.$('menu-drill').hidden, '問題がなければ出さない');
+  ui.ctx.seedSampleData();
+  ui.ctx.renderTop();
+  const btn = ui.$('menu-drill');
+  assert.ok(!btn.hidden && /英語ドリル/.test(btn.textContent) && /新しい単語から/.test(btn.textContent), btn.textContent);
+  await btn.click();
+  assert.deepStrictEqual(ui.visibleScreens(), ['screen-drill']);
+  const body = ui.$('drill-body');
+  assert.strictEqual(ui.$('drill-progress').textContent, '1 / 10');
+  const input = () => findAll(body, (e) => e.tagName === 'input')[0];
+  assert.strictEqual(input().attrs.autocorrect, 'off');
+  assert.strictEqual(input().attrs.spellcheck, 'false');
+  assert.strictEqual(input().attrs.autocapitalize, 'off');
+
+  // 1問目：正しく答える（大文字・空白は気にしない）
+  const qs = ui.ctx.run('drill.questions.map((q) => q.en)');
+  input().value = ' ' + qs[0].toUpperCase() + ' ';
+  await buttonByText(body, '答える').click();
+  assert.ok(/○ 正解/.test(body.textContent), body.textContent);
+  await buttonByText(body, '次へ').click();
+  // 2問目：間違える
+  input().value = 'zzz';
+  await buttonByText(body, '答える').click();
+  assert.ok(/× 答え/.test(body.textContent) && /あなたの答え：zzz/.test(body.textContent), body.textContent);
+  await buttonByText(body, '次へ').click();
+  // 3問目：わからない
+  await buttonByText(body, 'わからない').click();
+  assert.ok(/× 答え/.test(body.textContent));
+  for (let i = 3; i < 10; i++) {
+    await buttonByText(body, '次へ').click();
+    input().value = qs[i];
+    await buttonByText(body, '答える').click();
+  }
+  await buttonByText(body, '結果を見る').click();
+  assert.ok(/^10問中 8問 ○/.test(body.textContent), body.textContent);
+  assert.ok(/あした、もう一度出る問題/.test(body.textContent));
+  const saved = ui.ctx.loadActiveDrills();
+  assert.strictEqual(saved.length, 1);
+  assert.strictEqual(saved[0].items.length, 10);
+  assert.strictEqual(saved[0].items[2].skipped, true);
+  assert.strictEqual(ui.ctx.loadActiveRecords().filter((r) => r.subject === '英語' && !ui.ctx.isSampleId(r.id)).length, 0, '勉強記録には入れない');
+  const tomorrow = ui.ctx.run('shiftDate(formatDate(new Date()), 1)');
+  const state = ui.ctx.run('drillState(loadActiveDrills())');
+  const ids = ui.ctx.run('drill.questions.map((q) => q.id)');
+  assert.strictEqual(state[ids[1]].due, tomorrow);
+  assert.strictEqual(state[ids[0]].due, ui.ctx.run('shiftDate(formatDate(new Date()), 3)'));
+  await buttonByText(body, 'TOPへ').click();
+  assert.deepStrictEqual(ui.visibleScreens(), ['screen-top']);
+});
+
+test('英語ドリル：途中でやめても、そこまでの答えは保存する。見るだけの端末には出ない', async () => {
+  const ui = makeUi(newServer(), { hostname: 'localhost', search: '?dev=1' });
+  ui.ctx.seedSampleData();
+  ui.ctx.renderTop();
+  await ui.$('menu-drill').click();
+  const body = ui.$('drill-body');
+  findAll(body, (e) => e.tagName === 'input')[0].value = 'abc';
+  await buttonByText(body, '答える').click();
+  await ui.$('btn-drill-quit').click();
+  assert.deepStrictEqual(ui.visibleScreens(), ['screen-top']);
+  assert.strictEqual(ui.ctx.loadActiveDrills()[0].items.length, 1);
+
+  const mother = makeUi(newServer());
+  await enterToken(mother, { token: TOKEN_R, mode: 'read' });
+  mother.ctx.seedSampleData();
+  mother.ctx.renderTop();
+  assert.ok(mother.$('menu-drill').hidden);
 });
 
 // 計画を端末で作る（開始日は today から startOffset 日、テストは 21 日後）

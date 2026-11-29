@@ -32,6 +32,7 @@
 
   <div class="menu">
     <button class="btn btn-primary btn-big" id="menu-record">学習記録</button>
+    <button class="btn btn-menu btn-drill" id="menu-drill" type="button" hidden></button>
     <button class="btn btn-menu" id="menu-records">学習記録を見る・直す</button>
     <button class="btn btn-menu" id="menu-review">振り返り</button>
   </div>
@@ -127,6 +128,15 @@
   <button class="btn btn-big btn-danger" id="btn-detail-delete">削除する</button>
 </section>
 
+<!-- 英語ドリル -->
+<section id="screen-drill" class="screen" hidden>
+  <div class="drill-top">
+    <button class="btn btn-back" id="btn-drill-quit" type="button">← やめる</button>
+    <span class="drill-progress" id="drill-progress"></span>
+  </div>
+  <div id="drill-body"></div>
+</section>
+
 <!-- 登録結果 -->
 <section id="screen-done" class="screen screen-done" hidden>
   <h2 id="done-title">登録しました</h2>
@@ -199,6 +209,7 @@
 <script src="data.js"></script>
 <script src="plan.js"></script>
 <script src="review.js"></script>
+<script src="drill.js"></script>
 <script src="github.js"></script>
 <script src="sync.js"></script>
 <script src="messages.js"></script>
@@ -206,6 +217,7 @@
 <script src="app.js"></script>
 <script src="plan-ui.js"></script>
 <script src="review-ui.js"></script>
+<script src="drill-ui.js"></script>
 <script src="review-detail-ui.js"></script>
 </body>
 </html>

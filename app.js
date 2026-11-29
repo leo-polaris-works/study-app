@@ -72,6 +72,7 @@ function renderTop() {
   $('admin-menu').hidden = !anyAdmin;
   renderSyncLine();
   renderTopWeek(renderTopPlanArea());
+  renderTopDrill();
 }
 
 // --- TOP：テストまでの日数・計画（周回の表／今週のワーク）・今週のカード ---
